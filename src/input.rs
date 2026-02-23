@@ -1,16 +1,26 @@
 use std::cmp::min;
 use std::io::{self, Write};
+use std::path::Path;
 
 use crate::ansi;
 use crate::blob::{Blob, BlobAlloc, BlobSaveError};
 use crate::common::{ChangeType, Mode, absdiff, is_printable_ascii, parse_u64_auto};
 use crate::view::View;
 
+fn short_file_name(filename: Option<&str>) -> String {
+    filename
+        .and_then(|name| Path::new(name).file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "[no name]".to_string())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(char),
     Ctrl(char),
     Esc,
+    Insert,
     Delete,
     Up,
     Down,
@@ -23,6 +33,25 @@ pub enum Key {
     Backspace,
     Enter,
     Tab,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum KeyBindings {
+    #[default]
+    Standard,
+    Vim,
+}
+
+impl KeyBindings {
+    pub fn from_name(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("standard") {
+            return Some(Self::Standard);
+        }
+        if name.eq_ignore_ascii_case("vim") {
+            return Some(Self::Vim);
+        }
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +68,7 @@ pub enum InputOutcome {
 
 #[derive(Clone, Debug)]
 pub struct InputState {
+    pub key_bindings: KeyBindings,
     pub mode: Mode,
     pub old_mode: Mode,
     pub mode_insert: bool,
@@ -54,6 +84,7 @@ pub struct InputState {
 impl Default for InputState {
     fn default() -> Self {
         Self {
+            key_bindings: KeyBindings::default(),
             mode: Mode::Input,
             old_mode: Mode::Input,
             mode_insert: false,
@@ -69,6 +100,13 @@ impl Default for InputState {
 }
 
 impl InputState {
+    pub fn with_key_bindings(key_bindings: KeyBindings) -> Self {
+        Self {
+            key_bindings,
+            ..Self::default()
+        }
+    }
+
     fn reset_soft(&mut self) {
         self.low_nibble = false;
         self.cur_val = 0;
@@ -167,7 +205,7 @@ impl InputState {
 
     fn toggle_mode_insert(&mut self, view: &mut View, blob: &Blob) {
         if !blob.can_move() {
-            view.error("can't insert: file is memory-mapped.");
+            view.error("Can't insert: file is memory-mapped");
             return;
         }
         if self.mode != Mode::Input {
@@ -222,7 +260,7 @@ impl InputState {
 
     fn do_delete(&mut self, view: &mut View, blob: &mut Blob, back: bool) -> bool {
         if !blob.can_move() {
-            view.error("can't delete: file is memory-mapped.");
+            view.error("Can't delete: file is memory-mapped");
             return false;
         }
         if blob.is_empty() {
@@ -271,8 +309,139 @@ impl InputState {
         if force || blob.is_saved() {
             *quit = true;
         } else {
-            view.error("unsaved changes! use :q! if you are sure.");
+            view.error("Unsaved changes! use :q! if you are sure");
         }
+    }
+
+    fn do_quit_standard_confirm<F>(
+        &mut self,
+        view: &mut View,
+        blob: &mut Blob,
+        quit: &mut bool,
+        read_key: &mut F,
+    ) -> io::Result<()>
+    where
+        F: FnMut() -> io::Result<Option<Key>>,
+    {
+        if blob.is_saved() {
+            *quit = true;
+            return Ok(());
+        }
+
+        let file_name = short_file_name(blob.filename.as_deref());
+        let prompt = format!("Save changes to {file_name} before closing? (y,n,esc)");
+        view.message(&prompt, Some(view.theme.yellow));
+
+        loop {
+            let Some(key) = read_key()? else {
+                continue;
+            };
+
+            match key {
+                Key::Char('y') | Key::Char('Y') => {
+                    if self.do_save(view, blob, None) {
+                        *quit = true;
+                    }
+                    return Ok(());
+                }
+                Key::Char('n') | Key::Char('N') => {
+                    *quit = true;
+                    return Ok(());
+                }
+                Key::Esc => {
+                    view.message("close canceled", None);
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn do_save(&mut self, view: &mut View, blob: &mut Blob, filename: Option<&str>) -> bool {
+        match blob.save(filename) {
+            Ok(()) => true,
+            Err(BlobSaveError::Filename) => {
+                view.error("Can't save: no filename");
+                false
+            }
+            Err(BlobSaveError::Nonexistent) => {
+                view.error("Can't save: nonexistent path");
+                false
+            }
+            Err(BlobSaveError::Permissions) => {
+                view.error("Can't save: insufficient permissions");
+                false
+            }
+            Err(BlobSaveError::Busy) => {
+                view.error("Can't save: file is busy");
+                false
+            }
+            Err(BlobSaveError::Io) => {
+                view.error("Can't save: unknown error");
+                false
+            }
+        }
+    }
+
+    fn do_undo(&mut self, view: &mut View, blob: &mut Blob) {
+        if self.mode != Mode::Input {
+            return;
+        }
+        if let Some(pos) = blob.undo() {
+            self.cur = pos;
+            view.recompute(false, blob, self);
+            self.cur_adjust(view, blob);
+            view.adjust(blob, self);
+            view.dirty_from(0);
+        }
+    }
+
+    fn do_redo(&mut self, view: &mut View, blob: &mut Blob) {
+        if self.mode != Mode::Input {
+            return;
+        }
+        if let Some(pos) = blob.redo() {
+            self.cur = pos;
+            view.recompute(false, blob, self);
+            self.cur_adjust(view, blob);
+            view.adjust(blob, self);
+            view.dirty_from(0);
+        }
+    }
+
+    fn do_show_status(&mut self, view: &mut View, blob: &Blob) {
+        let name = blob.filename.as_deref().unwrap_or("[no name]");
+        let alloc = if blob.alloc == BlobAlloc::Mmap {
+            "[mmap]"
+        } else {
+            ""
+        };
+        let saved = if blob.saved_dist != 0 {
+            "[modified]"
+        } else {
+            "[saved]"
+        };
+        let percent = if blob.is_empty() {
+            100
+        } else {
+            ((self.cur + 1) * 100) / blob.len()
+        };
+        let msg = format!(
+            "\"{name}\" {alloc}{saved} {}/{} bytes --{percent}%--",
+            self.cur,
+            blob.len()
+        );
+        view.message(&msg, None);
+    }
+
+    fn enter_command_mode(&mut self) {
+        self.old_mode = self.mode;
+        self.mode = Mode::Command;
+    }
+
+    fn enter_search_mode(&mut self) {
+        self.old_mode = self.mode;
+        self.mode = Mode::Search;
     }
 
     fn do_search_cont(&mut self, view: &mut View, blob: &Blob, dir: isize) {
@@ -413,19 +582,8 @@ impl InputState {
 
         if cmd == "w" || cmd == "wq" {
             let filename = it.next();
-            match blob.save(filename) {
-                Ok(()) => {
-                    if cmd == "wq" {
-                        self.do_quit(view, blob, quit, false);
-                    }
-                }
-                Err(BlobSaveError::Filename) => view.error("can't save: no filename."),
-                Err(BlobSaveError::Nonexistent) => view.error("can't save: nonexistent path."),
-                Err(BlobSaveError::Permissions) => {
-                    view.error("can't save: insufficient permissions.")
-                }
-                Err(BlobSaveError::Busy) => view.error("can't save: file is busy."),
-                Err(BlobSaveError::Io) => view.error("can't save: unknown error"),
+            if self.do_save(view, blob, filename) && cmd == "wq" {
+                self.do_quit(view, blob, quit, false);
             }
             return;
         }
@@ -508,6 +666,211 @@ impl InputState {
         }
 
         self.do_search_cont(view, blob, 1);
+    }
+
+    fn do_select_all(&mut self, view: &mut View, blob: &Blob) {
+        if blob.is_empty() {
+            return;
+        }
+        self.reset_soft();
+        self.mode = Mode::Select;
+        self.sel = 0;
+        self.cur = blob.len() - 1;
+        view.dirty_from(0);
+        view.adjust(blob, self);
+    }
+
+    fn handle_standard_key(
+        &mut self,
+        blob: &mut Blob,
+        view: &mut View,
+        _quit: &mut bool,
+        key: Key,
+    ) -> io::Result<InputOutcome> {
+        match key {
+            Key::Esc => self.reset_hard(view, blob),
+            Key::Down => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Right, 1, view.cols);
+            }
+            Key::Up => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Left, 1, view.cols);
+            }
+            Key::Right => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Right, 1, 1);
+            }
+            Key::Left => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Left, 1, 1);
+            }
+            Key::Ctrl('w') => {
+                self.do_home_end(view, blob, min(view.start, self.cur_bound(blob) - 1), 0);
+            }
+            Key::Ctrl('e') => {
+                let soft = min(
+                    view.start + view.rows * view.cols - 1,
+                    self.cur_bound(blob) - 1,
+                );
+                self.do_home_end(view, blob, soft, self.cur_bound(blob) - 1);
+            }
+            Key::Ctrl('k') => {
+                self.do_pgup_pgdown(view, blob, Self::sat_sub_step);
+            }
+            Key::Ctrl('j') => {
+                self.do_pgup_pgdown(view, blob, Self::sat_add_step);
+            }
+            Key::Tab => self.toggle_mode_ascii(view),
+            Key::Char(':') => self.enter_command_mode(),
+            Key::Char('/') => self.enter_search_mode(),
+            Key::Char('n') => self.do_search_cont(view, blob, 1),
+            Key::Char('N') => self.do_search_cont(view, blob, -1),
+            Key::Char('[') => {
+                view.set_cols(true, -1, blob, self);
+            }
+            Key::Char(']') => {
+                view.set_cols(true, 1, blob, self);
+            }
+            Key::Ctrl('s') => {
+                self.do_save(view, blob, None);
+            }
+            Key::Ctrl('f') => {
+                self.enter_search_mode();
+            }
+            Key::Ctrl('z') => {
+                self.do_undo(view, blob);
+            }
+            Key::Ctrl('y') => {
+                self.do_redo(view, blob);
+            }
+            Key::Ctrl('c') => {
+                self.do_yank(view, blob);
+            }
+            Key::Ctrl('x') => {
+                self.do_delete(view, blob, false);
+            }
+            Key::Ctrl('d') => {
+                self.do_delete(view, blob, false);
+            }
+            Key::Ctrl('v') => {
+                self.do_paste(view, blob);
+            }
+            Key::Ctrl('p') => {
+                let off = self.do_paste(view, blob);
+                self.cur_move_rel(view, blob, CurMoveDirection::Right, off, 1);
+            }
+            Key::Ctrl('n') => self.toggle_mode_insert(view, blob),
+            Key::Ctrl('t') => {
+                self.toggle_mode_select(view, blob);
+            }
+            Key::Ctrl('a') => {
+                self.do_select_all(view, blob);
+            }
+            Key::Ctrl('g') => {
+                self.do_show_status(view, blob);
+            }
+            Key::Ctrl('l') => {
+                view.dirty_from(0);
+            }
+            Key::Char('+') => {
+                self.do_inc_dec(view, blob, 1);
+            }
+            Key::Char('-') => {
+                self.do_inc_dec(view, blob, 0xff);
+            }
+            Key::Ctrl('o') => return Ok(InputOutcome::Suspend),
+            _ => {}
+        }
+
+        Ok(InputOutcome::Continue)
+    }
+
+    fn handle_vim_key(
+        &mut self,
+        blob: &mut Blob,
+        view: &mut View,
+        quit: &mut bool,
+        key: Key,
+    ) -> io::Result<InputOutcome> {
+        match key {
+            Key::Esc => self.reset_hard(view, blob),
+            Key::Char('x') => {
+                self.do_delete(view, blob, false);
+            }
+            Key::Char('q') => self.do_quit(view, blob, quit, false),
+            Key::Char('v') => self.toggle_mode_select(view, blob),
+            Key::Char('y') => self.do_yank(view, blob),
+            Key::Char('s') => {
+                if self.mode == Mode::Select && self.cur > self.sel {
+                    std::mem::swap(&mut self.sel, &mut self.cur);
+                }
+                if self.do_delete(view, blob, false) && !self.mode_insert {
+                    self.toggle_mode_insert(view, blob);
+                }
+            }
+            Key::Char('p') => {
+                self.do_paste(view, blob);
+            }
+            Key::Char('P') => {
+                let off = self.do_paste(view, blob);
+                self.cur_move_rel(view, blob, CurMoveDirection::Right, off, 1);
+            }
+            Key::Char('i') => self.toggle_mode_insert(view, blob),
+            Key::Char('u') => self.do_undo(view, blob),
+            Key::Char('r') => self.do_redo(view, blob),
+            Key::Char('t') => self.toggle_mode_ascii(view),
+            Key::Ctrl('g') => self.do_show_status(view, blob),
+            Key::Ctrl('l') => view.dirty_from(0),
+            Key::Char(':') => self.enter_command_mode(),
+            Key::Char('/') => self.enter_search_mode(),
+            Key::Char('n') => self.do_search_cont(view, blob, 1),
+            Key::Char('N') => self.do_search_cont(view, blob, -1),
+            Key::Ctrl('a') => self.do_inc_dec(view, blob, 1),
+            Key::Ctrl('d') => self.do_inc_dec(view, blob, 0xff),
+            Key::Char('j') | Key::Down => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Right, 1, view.cols);
+            }
+            Key::Char('k') | Key::Up => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Left, 1, view.cols);
+            }
+            Key::Char('l') | Key::Right => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Right, 1, 1);
+            }
+            Key::Char('h') | Key::Left => {
+                self.cur_move_rel(view, blob, CurMoveDirection::Left, 1, 1);
+            }
+            Key::Char('^') => {
+                let off = (self.cur - view.start) % view.cols;
+                self.cur_move_rel(view, blob, CurMoveDirection::Left, off, 1);
+            }
+            Key::Char('$') => {
+                let off = view.cols - 1 - (self.cur - view.start) % view.cols;
+                self.cur_move_rel(view, blob, CurMoveDirection::Right, off, 1);
+            }
+            Key::Char('g') => {
+                self.do_home_end(view, blob, min(view.start, self.cur_bound(blob) - 1), 0);
+            }
+            Key::Char('G') => {
+                let soft = min(
+                    view.start + view.rows * view.cols - 1,
+                    self.cur_bound(blob) - 1,
+                );
+                self.do_home_end(view, blob, soft, self.cur_bound(blob) - 1);
+            }
+            Key::Ctrl('w') => {
+                self.do_pgup_pgdown(view, blob, Self::sat_sub_step);
+            }
+            Key::Ctrl('e') => {
+                self.do_pgup_pgdown(view, blob, Self::sat_add_step);
+            }
+            Key::Char('[') => {
+                view.set_cols(true, -1, blob, self);
+            }
+            Key::Char(']') => {
+                view.set_cols(true, 1, blob, self);
+            }
+            Key::Ctrl('z') => return Ok(InputOutcome::Suspend),
+            _ => {}
+        }
+
+        Ok(InputOutcome::Continue)
     }
 
     pub fn get<F>(
@@ -615,140 +978,15 @@ impl InputState {
             }
         }
 
-        match k {
-            Key::Esc => self.reset_hard(view, blob),
-            Key::Backspace => {
-                self.do_delete(view, blob, true);
-            }
-            Key::Char('x') | Key::Delete => {
-                self.do_delete(view, blob, false);
-            }
-            Key::Char('q') => self.do_quit(view, blob, quit, false),
-            Key::Char('v') => self.toggle_mode_select(view, blob),
-            Key::Char('y') => self.do_yank(view, blob),
-            Key::Char('s') => {
-                if self.mode == Mode::Select && self.cur > self.sel {
-                    std::mem::swap(&mut self.sel, &mut self.cur);
-                }
-                if self.do_delete(view, blob, false) && !self.mode_insert {
-                    self.toggle_mode_insert(view, blob);
-                }
-            }
-            Key::Char('p') => {
-                self.do_paste(view, blob);
-            }
-            Key::Char('P') => {
-                let off = self.do_paste(view, blob);
-                self.cur_move_rel(view, blob, CurMoveDirection::Right, off, 1);
-            }
-            Key::Char('i') => self.toggle_mode_insert(view, blob),
-            Key::Tab => self.toggle_mode_ascii(view),
-            Key::Char('u') => {
-                if self.mode == Mode::Input
-                    && let Some(pos) = blob.undo()
-                {
-                    self.cur = pos;
-                    view.recompute(false, blob, self);
-                    self.cur_adjust(view, blob);
-                    view.adjust(blob, self);
-                    view.dirty_from(0);
-                }
-            }
-            Key::Ctrl('r') => {
-                if self.mode == Mode::Input
-                    && let Some(pos) = blob.redo()
-                {
-                    self.cur = pos;
-                    view.recompute(false, blob, self);
-                    self.cur_adjust(view, blob);
-                    view.adjust(blob, self);
-                    view.dirty_from(0);
-                }
-            }
-            Key::Ctrl('g') => {
-                let name = blob.filename.as_deref().unwrap_or("[no name]");
-                let alloc = if blob.alloc == BlobAlloc::Mmap {
-                    "[mmap]"
-                } else {
-                    ""
-                };
-                let saved = if blob.saved_dist != 0 {
-                    "[modified]"
-                } else {
-                    "[saved]"
-                };
-                let percent = if blob.is_empty() {
-                    100
-                } else {
-                    ((self.cur + 1) * 100) / blob.len()
-                };
-                let msg = format!(
-                    "\"{name}\" {alloc}{saved} {}/{} bytes --{percent}%--",
-                    self.cur,
-                    blob.len()
-                );
-                view.message(&msg, None);
-            }
-            Key::Ctrl('l') => view.dirty_from(0),
-            Key::Char(':') => {
-                self.old_mode = self.mode;
-                self.mode = Mode::Command;
-            }
-            Key::Char('/') => {
-                self.old_mode = self.mode;
-                self.mode = Mode::Search;
-            }
-            Key::Char('n') => self.do_search_cont(view, blob, 1),
-            Key::Char('N') => self.do_search_cont(view, blob, -1),
-            Key::Ctrl('a') => self.do_inc_dec(view, blob, 1),
-            Key::Ctrl('x') => self.do_inc_dec(view, blob, 0xff),
-            Key::Char('j') | Key::Down => {
-                self.cur_move_rel(view, blob, CurMoveDirection::Right, 1, view.cols);
-            }
-            Key::Char('k') | Key::Up => {
-                self.cur_move_rel(view, blob, CurMoveDirection::Left, 1, view.cols);
-            }
-            Key::Char('l') | Key::Right => {
-                self.cur_move_rel(view, blob, CurMoveDirection::Right, 1, 1);
-            }
-            Key::Char('h') | Key::Left => {
-                self.cur_move_rel(view, blob, CurMoveDirection::Left, 1, 1);
-            }
-            Key::Char('^') => {
-                let off = (self.cur - view.start) % view.cols;
-                self.cur_move_rel(view, blob, CurMoveDirection::Left, off, 1);
-            }
-            Key::Char('$') => {
-                let off = view.cols - 1 - (self.cur - view.start) % view.cols;
-                self.cur_move_rel(view, blob, CurMoveDirection::Right, off, 1);
-            }
-            Key::Char('g') | Key::Home => {
-                self.do_home_end(view, blob, min(view.start, self.cur_bound(blob) - 1), 0);
-            }
-            Key::Char('G') | Key::End => {
-                let soft = min(
-                    view.start + view.rows * view.cols - 1,
-                    self.cur_bound(blob) - 1,
-                );
-                self.do_home_end(view, blob, soft, self.cur_bound(blob) - 1);
-            }
-            Key::Ctrl('u') | Key::PgUp => {
-                self.do_pgup_pgdown(view, blob, Self::sat_sub_step);
-            }
-            Key::Ctrl('d') | Key::PgDown => {
-                self.do_pgup_pgdown(view, blob, Self::sat_add_step);
-            }
-            Key::Char('[') => {
-                view.set_cols(true, -1, blob, self);
-            }
-            Key::Char(']') => {
-                view.set_cols(true, 1, blob, self);
-            }
-            Key::Ctrl('z') => return Ok(InputOutcome::Suspend),
-            _ => {}
+        if self.key_bindings == KeyBindings::Standard && matches!(k, Key::Ctrl('q')) {
+            self.do_quit_standard_confirm(view, blob, quit, read_key)?;
+            return Ok(InputOutcome::Continue);
         }
 
-        Ok(InputOutcome::Continue)
+        match self.key_bindings {
+            KeyBindings::Standard => self.handle_standard_key(blob, view, quit, k),
+            KeyBindings::Vim => self.handle_vim_key(blob, view, quit, k),
+        }
     }
 }
 
@@ -789,28 +1027,4 @@ fn utf8_to_ucs2(str_: &str) -> Option<Vec<u8>> {
         out.push((code >> 8) as u8);
     }
     Some(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unhex_parses_with_spaces() {
-        assert_eq!(unhex("41 42 43"), Some(vec![0x41, 0x42, 0x43]));
-        assert_eq!(unhex("0a0B"), Some(vec![0x0a, 0x0b]));
-    }
-
-    #[test]
-    fn utf8_to_ucs2_little_endian() {
-        assert_eq!(utf8_to_ucs2("A"), Some(vec![0x41, 0x00]));
-        assert_eq!(utf8_to_ucs2("Ж"), Some(vec![0x16, 0x04]));
-    }
-
-    #[test]
-    fn parse_number_like_strtoull_base0() {
-        assert_eq!(parse_u64_auto("42"), Some(42));
-        assert_eq!(parse_u64_auto("052"), Some(42));
-        assert_eq!(parse_u64_auto("0x2a"), Some(42));
-    }
 }

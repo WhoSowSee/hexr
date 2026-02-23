@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 
 use crate::blob::Blob;
-use crate::input::{InputOutcome, InputState, Key};
+use crate::input::{InputOutcome, InputState, Key, KeyBindings};
 use crate::term::TermState;
 use crate::theme::Theme;
 use crate::view::View;
@@ -44,6 +44,7 @@ impl EventReader {
                     let mapped = match k.code {
                         KeyCode::Esc => Key::Esc,
                         KeyCode::Backspace => Key::Backspace,
+                        KeyCode::Insert => Key::Insert,
                         KeyCode::Enter => Key::Enter,
                         KeyCode::Tab => Key::Tab,
                         KeyCode::Delete => Key::Delete,
@@ -94,53 +95,71 @@ fn help(st: i32) -> ! {
 
     println!();
     println!("    {g}hexr: a minimalistic hex editor{n}");
-    println!("    ------------------------------");
+    println!("    -------------------------------");
     println!();
     println!("    {y}invocation:{n} hexr [filename]");
     println!("    {y}invocation:{n} [command] | hexr");
     println!("    {y}invocation:{n} hexr [--theme <name>|--theme=<name>] [filename]");
     println!(
-        "                  themes: terminal, kanagawa, tokyonight, catppuccin, gruvbox, material-ocean, nord, monokai"
+        "    {y}invocation:{n} hexr [--keymap <standard|vim>|--keymap=<name>|--vim] [filename]"
     );
-    println!("                  default: terminal color scheme");
+    println!("");
+    println!(
+        "                themes: terminal, kanagawa, tokyonight, catppuccin\n                 gruvbox, material-ocean, nord, monokai"
+    );
+    println!("                default theme: terminal color scheme");
+    println!("                default keymap: standard");
     println!();
-    println!("    {y}keys:{n}");
+    println!("    {y}shared keys (standard & vim):{n}");
     println!();
-    println!("q               quit");
-    println!();
-    println!("h, j, k, l      move cursor");
+    println!("arrow keys      move cursor");
+    println!("escape          abort selection / reset soft input state");
     println!("(hex digits)    edit bytes (in hex mode)");
     println!("(printable)     edit bytes (in ascii mode)");
-    println!("i               switch between replace and insert modes");
+    println!(":               enter command");
+    println!("/               search");
+    println!("n N             jump to next/previous match");
+    println!("[ ]             increase/decrease number of columns");
+    println!("ctrl+g          show file name and current position");
+    println!("ctrl+l          redraw screen");
+    println!();
+    println!("    {y}standard keymap (default):{n}");
+    println!();
     println!("tab             switch between hex and ascii input");
+    println!("ctrl+q          quit");
+    println!("ctrl+w ctrl+e   jump to start/end of screen/file");
+    println!("ctrl+k ctrl+j   scroll up/down one page");
+    println!("ctrl+d          delete current byte or selection");
+    println!("ctrl+n          switch between replace and insert modes");
+    println!("ctrl+s          save");
+    println!("ctrl+f          search");
+    println!("ctrl+z          undo");
+    println!("ctrl+y          redo");
+    println!("ctrl+c/x/v      copy, cut, paste");
+    println!("ctrl+p          paste and move cursor");
+    println!("ctrl+t          start/stop selection");
+    println!("ctrl+a          select all");
+    println!("+ -             increment/decrement current byte");
+    println!("ctrl+o          suspend editor; use \"fg\" to continue");
     println!();
+    println!("    {y}vim keymap (--keymap vim):{n}");
+    println!();
+    println!("q               quit");
+    println!("h j k l         move cursor");
+    println!("i               switch between replace and insert modes");
     println!("u               undo");
-    println!("ctrl+r          redo");
-    println!();
+    println!("r               redo");
+    println!("t               switch between hex and ascii input");
     println!("v               start a selection");
-    println!("escape          abort a selection");
     println!("x               delete current byte or selection");
     println!("s               substitute current byte or selection");
     println!("y               copy current byte or selection to clipboard");
     println!("p               paste");
     println!("P               paste and move cursor");
-    println!();
-    println!("], [            increase/decrease number of columns");
-    println!();
-    println!("ctrl+u, ctrl+d  scroll up/down one page");
+    println!("ctrl+w ctrl+e   scroll up/down one page");
     println!("g, G            jump to start/end of screen or file");
     println!("^, $            jump to start/end of current line");
-    println!();
-    println!(":               enter command (see below)");
-    println!();
-    println!("/x (hex string) search for hexadecimal bytes");
-    println!("/s (characters) search for unicode string (utf8)");
-    println!("/w (characters) search for unicode string (ucs2)");
-    println!("n, N            jump to next/previous match");
-    println!();
-    println!("ctrl+a, ctrl+x  increment/decrement current byte");
-    println!();
-    println!("ctrl+g          show file name and current position");
+    println!("ctrl+a ctrl+d   increment/decrement current byte");
     println!("ctrl+z          suspend editor; use \"fg\" to continue");
     println!();
     println!("    {y}commands:{n}");
@@ -151,6 +170,11 @@ fn help(st: i32) -> ! {
     println!("wq [filename]   save and quit");
     println!("colors y/n      toggle colors");
     println!();
+    println!("    {y}search syntax:{n}");
+    println!();
+    println!("/x (hex string) search for hexadecimal bytes");
+    println!("/s (characters) search for unicode string (utf8)");
+    println!("/w (characters) search for unicode string (ucs2)");
 
     std::process::exit(st);
 }
@@ -159,13 +183,27 @@ fn help(st: i32) -> ! {
 struct CliOptions {
     filename: Option<String>,
     theme: Theme,
+    key_bindings: KeyBindings,
 }
 
 fn parse_args() -> Result<CliOptions, String> {
+    parse_args_from(env::args().skip(1))
+}
+
+fn parse_key_bindings(name: &str) -> Result<KeyBindings, String> {
+    KeyBindings::from_name(name)
+        .ok_or_else(|| format!("Unknown keymap \"{name}\". Available: standard, vim"))
+}
+
+fn parse_args_from<I>(args: I) -> Result<CliOptions, String>
+where
+    I: IntoIterator<Item = String>,
+{
     let mut filename: Option<String> = None;
     let mut theme = Theme::terminal();
+    let mut key_bindings = KeyBindings::default();
     let mut parse_flags = true;
-    let mut args = env::args().skip(1);
+    let mut args = args.into_iter();
 
     while let Some(arg) = args.next() {
         if arg == "--" {
@@ -191,6 +229,13 @@ fn parse_args() -> Result<CliOptions, String> {
             })?;
             continue;
         }
+        if parse_flags && (arg == "--keymap" || arg == "--keys" || arg == "-k") {
+            let Some(name) = args.next() else {
+                return Err("Missing value for --keymap".to_string());
+            };
+            key_bindings = parse_key_bindings(&name)?;
+            continue;
+        }
         if parse_flags && let Some(name) = arg.strip_prefix("--theme=") {
             theme = Theme::from_name(name).ok_or_else(|| {
                 format!(
@@ -200,8 +245,20 @@ fn parse_args() -> Result<CliOptions, String> {
             })?;
             continue;
         }
+        if parse_flags
+            && let Some(name) = arg
+                .strip_prefix("--keymap=")
+                .or_else(|| arg.strip_prefix("--keys="))
+        {
+            key_bindings = parse_key_bindings(name)?;
+            continue;
+        }
+        if parse_flags && arg == "--vim" {
+            key_bindings = KeyBindings::Vim;
+            continue;
+        }
         if parse_flags && arg.starts_with('-') {
-            return Err(format!("unknown option: {arg}"));
+            return Err(format!("Unknown option: {arg}"));
         }
         if filename.is_none() {
             filename = Some(arg);
@@ -209,7 +266,11 @@ fn parse_args() -> Result<CliOptions, String> {
             return Err("too many positional arguments".to_string());
         }
     }
-    Ok(CliOptions { filename, theme })
+    Ok(CliOptions {
+        filename,
+        theme,
+        key_bindings,
+    })
 }
 
 #[cfg(unix)]
@@ -262,7 +323,7 @@ fn run() -> io::Result<()> {
     let _guard = TerminalGuard { term: &term };
 
     let mut view = View::new(term.is_basic, cli.theme);
-    let mut input = InputState::default();
+    let mut input = InputState::with_key_bindings(cli.key_bindings);
     let mut reader = EventReader::new();
     let mut quit = false;
 
