@@ -1,0 +1,417 @@
+use std::cmp::{max, min};
+use std::io::{self, Write};
+
+use crate::ansi;
+use crate::blob::Blob;
+use crate::common::{CONFIG_ROUND_COLS, Mode, bit_length};
+use crate::input::InputState;
+
+#[derive(Clone, Debug)]
+pub struct View {
+    pub start: usize,
+    pub dirty: Vec<u8>,
+    pub scroll: isize,
+    pub width: usize,
+    pub height: usize,
+    pub cols_fixed: bool,
+    pub rows: usize,
+    pub cols: usize,
+    pub pos_digits: usize,
+    pub color: bool,
+}
+
+impl View {
+    pub fn new(term_is_basic: bool) -> Self {
+        Self {
+            start: 0,
+            dirty: Vec::new(),
+            scroll: 0,
+            width: 0,
+            height: 0,
+            cols_fixed: false,
+            rows: 0,
+            cols: 0,
+            pos_digits: 4,
+            color: !term_is_basic,
+        }
+    }
+
+    fn end(&self) -> usize {
+        self.start + self.rows * self.cols
+    }
+
+    fn max_cols(&self) -> usize {
+        let overhead = self.pos_digits + ": ".len() + "||".len();
+        if self.width <= overhead {
+            return 0;
+        }
+        (self.width - overhead) / "xx c".len()
+    }
+
+    fn satadd(x: usize, y: usize, bound: usize) -> usize {
+        debug_assert!(bound >= 1);
+        min(bound - 1, x.saturating_add(y))
+    }
+
+    fn satsub(x: usize, y: usize, floor: usize) -> usize {
+        if x < y || x - y < floor { floor } else { x - y }
+    }
+
+    pub fn set_cols(&mut self, relative: bool, mut cols: isize, blob: &Blob, input: &InputState) {
+        let max_cols = self.max_cols() as isize;
+        if relative {
+            if cols >= 0 {
+                cols = Self::satadd(self.cols, cols as usize, self.max_cols().saturating_add(1))
+                    as isize;
+            } else {
+                cols = Self::satsub(self.cols, (-cols) as usize, 0) as isize;
+            }
+        }
+
+        if cols == 0 {
+            if self.cols_fixed {
+                self.cols_fixed = false;
+                self.recompute(true, blob, input);
+            }
+            return;
+        }
+
+        self.cols_fixed = true;
+        cols = cols.clamp(1, max_cols.max(1));
+        if cols as usize != self.cols {
+            self.cols = cols as usize;
+            self.dirty_from(0);
+        }
+
+        self.adjust(blob, input);
+    }
+
+    pub fn recompute(&mut self, changed: bool, blob: &Blob, input: &InputState) {
+        let old_rows = self.rows;
+        let old_cols = self.cols;
+        let digits = bit_length(max(2, blob.len()) - 1).div_ceil(4);
+
+        if digits > self.pos_digits {
+            self.pos_digits = digits;
+            self.dirty_from(0);
+        } else if !changed {
+            return;
+        }
+
+        self.rows = self.height;
+
+        let max_cols = self.max_cols();
+        if !self.cols_fixed || self.cols > max_cols {
+            self.cols = max_cols;
+            if self.cols > CONFIG_ROUND_COLS {
+                self.cols -= self.cols % CONFIG_ROUND_COLS;
+            }
+            self.cols_fixed = false;
+        }
+
+        if self.rows == 0 {
+            self.rows = 1;
+        }
+        if self.cols == 0 {
+            self.cols = 1;
+        }
+
+        if self.rows == old_rows && self.cols == old_cols && self.cols > 1 {
+            return;
+        }
+
+        self.dirty.resize(self.rows, 0);
+        self.dirty.fill(0);
+        self.dirty_from(0);
+
+        self.adjust(blob, input);
+        print!("{}", ansi::CLEAR_SCREEN);
+    }
+
+    pub fn message(&mut self, msg: &str, color: Option<&str>) {
+        if self.rows == 0 {
+            return;
+        }
+        ansi::cursor_line(self.rows - 1);
+        print!("{}", ansi::CLEAR_LINE);
+        if self.color
+            && let Some(color) = color
+        {
+            print!("{color}");
+        }
+        print!("{:width$}  {}", "", msg, width = self.pos_digits);
+        if self.color && color.is_some() {
+            print!("{}", ansi::COLOR_NORMAL);
+        }
+        let _ = io::stdout().flush();
+        self.dirty[self.rows - 1] = 2;
+    }
+
+    pub fn error(&mut self, msg: &str) {
+        self.message(msg, Some(ansi::COLOR_RED));
+    }
+
+    fn printable_byte(b: u8) -> char {
+        if (b as char).is_ascii_graphic() || b == b' ' {
+            b as char
+        } else {
+            '.'
+        }
+    }
+
+    fn render_line(&self, blob: &Blob, input: &InputState, off: usize, last: usize) -> String {
+        let mut hex = String::new();
+        let mut ascii = String::new();
+
+        let sel_start = min(input.cur, input.sel);
+        let sel_end = max(input.cur, input.sel);
+        let mut last_color: Option<&'static str> = None;
+
+        if off <= input.cur && input.cur < off + self.cols {
+            if self.color {
+                hex.push_str(ansi::COLOR_YELLOW);
+            }
+            let digits_width = self.pos_digits * 4;
+            let max_visible = 1usize
+                .checked_shl(digits_width as u32)
+                .unwrap_or(usize::MAX);
+            let space = if input.cur >= max_visible { "" } else { " " };
+            let marker = if input.mode_insert { '+' } else { '>' };
+            hex.push_str(&format!(
+                "{:0width$x}{}{}",
+                input.cur,
+                marker,
+                space,
+                width = self.pos_digits
+            ));
+            if self.color {
+                hex.push_str(ansi::COLOR_NORMAL);
+            }
+        } else {
+            hex.push_str(&format!("{:0width$x}: ", off, width = self.pos_digits));
+        }
+
+        for j in 0..self.cols {
+            let idx = off + j;
+            let (b, digits) = if idx < blob.len() {
+                let b = blob.at(idx);
+                (b, format!("{b:02x}"))
+            } else {
+                (b' ', "  ".to_string())
+            };
+
+            let in_selection = input.mode == Mode::Select && idx >= sel_start && idx <= sel_end;
+
+            if idx >= last {
+                for _ in j..self.cols {
+                    hex.push_str("   ");
+                }
+                break;
+            }
+
+            if idx == input.cur {
+                let next_color = if idx >= blob.len() {
+                    ansi::COLOR_RED
+                } else {
+                    ansi::COLOR_YELLOW
+                };
+                if self.color && Some(next_color) != last_color {
+                    hex.push_str(next_color);
+                    ascii.push_str(next_color);
+                }
+                hex.push_str(ansi::INVERSE_VIDEO_ON);
+                ascii.push_str(ansi::INVERSE_VIDEO_ON);
+
+                if !input.mode_ascii {
+                    let mut chars = digits.chars();
+                    let first = chars.next().unwrap_or('0');
+                    let second = chars.next().unwrap_or('0');
+
+                    hex.push_str(ansi::BOLD_ON);
+                    if input.mode == Mode::Input && !input.low_nibble {
+                        hex.push_str(ansi::UNDERLINE_ON);
+                    }
+                    hex.push(first);
+                    if input.mode == Mode::Input {
+                        if input.low_nibble {
+                            hex.push_str(ansi::UNDERLINE_ON);
+                        } else {
+                            hex.push_str(ansi::UNDERLINE_OFF);
+                        }
+                    }
+                    hex.push(second);
+                    if input.mode == Mode::Input && input.low_nibble {
+                        hex.push_str(ansi::UNDERLINE_OFF);
+                    }
+                    hex.push_str(ansi::BOLD_OFF);
+                } else {
+                    hex.push_str(&digits);
+                }
+
+                if input.mode == Mode::Input && input.mode_ascii {
+                    ascii.push_str(ansi::BOLD_ON);
+                    ascii.push_str(ansi::UNDERLINE_ON);
+                    ascii.push(Self::printable_byte(b));
+                    ascii.push_str(ansi::UNDERLINE_OFF);
+                    ascii.push_str(ansi::BOLD_OFF);
+                } else {
+                    ascii.push(Self::printable_byte(b));
+                }
+
+                hex.push_str(ansi::INVERSE_VIDEO_OFF);
+                ascii.push_str(ansi::INVERSE_VIDEO_OFF);
+                last_color = Some(next_color);
+            } else {
+                let next_color = if in_selection {
+                    ansi::COLOR_YELLOW
+                } else if (b as char).is_ascii_alphanumeric() {
+                    ansi::COLOR_CYAN
+                } else if (b as char).is_ascii_graphic() || b == b' ' {
+                    ansi::COLOR_BLUE
+                } else if b == 0 {
+                    ansi::COLOR_RED
+                } else {
+                    ansi::COLOR_NORMAL
+                };
+
+                if self.color && Some(next_color) != last_color {
+                    hex.push_str(next_color);
+                    ascii.push_str(next_color);
+                }
+
+                ascii.push(Self::printable_byte(b));
+                hex.push_str(&digits);
+                last_color = Some(next_color);
+            }
+
+            if self.color {
+                hex.push(' ');
+            } else if input.mode == Mode::Select && idx + 1 == sel_start {
+                hex.push('<');
+            } else if input.mode == Mode::Select && idx == sel_end {
+                hex.push('>');
+            } else if in_selection {
+                hex.push('_');
+            } else {
+                hex.push(' ');
+            }
+        }
+
+        if self.color {
+            hex.push_str(ansi::COLOR_NORMAL);
+        }
+        format!(
+            "{hex}|{ascii}{}|",
+            if self.color { ansi::COLOR_NORMAL } else { "" }
+        )
+    }
+
+    pub fn update(&mut self, blob: &Blob, input: &InputState, term_is_basic: bool) {
+        if matches!(input.mode, Mode::Command | Mode::Search) {
+            print!("{}", ansi::HIDE_CURSOR);
+        }
+
+        let last = max(blob.len(), input.cur + 1);
+
+        if self.scroll != 0 {
+            if !term_is_basic {
+                ansi::scroll(self.scroll);
+            } else {
+                self.dirty_from(0);
+            }
+            self.scroll = 0;
+        }
+
+        for line in 0..self.rows {
+            if self.dirty[line] == 0 {
+                continue;
+            }
+            self.dirty[line] -= 1;
+            if self.dirty[line] != 0 {
+                continue;
+            }
+            let off = self.start + line * self.cols;
+            ansi::cursor_line(line);
+            print!("{}", ansi::CLEAR_LINE);
+            if off < last {
+                let rendered = self.render_line(blob, input, off, last);
+                print!("{rendered}");
+            }
+        }
+
+        let _ = io::stdout().flush();
+    }
+
+    pub fn dirty_at(&mut self, pos: usize) {
+        self.dirty_from_to(pos, pos + 1);
+    }
+
+    pub fn dirty_from(&mut self, from: usize) {
+        self.dirty_from_to(from, self.end());
+    }
+
+    pub fn dirty_from_to(&mut self, mut from: usize, mut to: usize) {
+        from = max(self.start, from);
+        to = min(self.end(), to);
+        if from >= to {
+            return;
+        }
+        let lfrom = (from - self.start) / self.cols;
+        let lto = (to - self.start).div_ceil(self.cols);
+        for i in lfrom..lto {
+            self.dirty[i] = max(self.dirty[i], 1);
+        }
+    }
+
+    pub fn adjust(&mut self, blob: &Blob, input: &InputState) {
+        let old_start = self.start;
+
+        assert!(input.cur <= blob.len());
+
+        if input.cur >= self.end() && !blob.is_empty() {
+            let rows_shift =
+                (input.cur + 1 - self.end() + self.cols - 1).div_ceil(self.cols) * self.cols;
+            self.start = Self::satadd(self.start, rows_shift, blob.len());
+        }
+
+        if input.cur < self.start {
+            let rows_shift =
+                (self.start - input.cur + self.cols - 1).div_ceil(self.cols) * self.cols;
+            self.start = Self::satsub(self.start, rows_shift, 0);
+        }
+
+        assert!(input.cur >= self.start);
+        assert!(input.cur < self.end());
+
+        if self.start == old_start {
+            return;
+        }
+
+        let delta = self.start as isize - old_start as isize;
+        if delta % self.cols as isize != 0 {
+            self.dirty_from(0);
+            return;
+        }
+
+        self.scroll = delta / self.cols as isize;
+        if self.scroll.unsigned_abs() > self.rows {
+            self.scroll = 0;
+            self.dirty_from(0);
+            return;
+        }
+
+        if self.scroll > 0 {
+            let shift = self.scroll as usize;
+            self.dirty.copy_within(shift..self.rows, 0);
+            for i in self.rows - shift..self.rows {
+                self.dirty[i] = 1;
+            }
+        } else if self.scroll < 0 {
+            let shift = self.scroll.unsigned_abs();
+            self.dirty.copy_within(0..self.rows - shift, shift);
+            for i in 0..shift {
+                self.dirty[i] = 1;
+            }
+        }
+    }
+}
