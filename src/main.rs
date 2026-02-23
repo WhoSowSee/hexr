@@ -3,6 +3,7 @@ mod blob;
 mod common;
 mod input;
 mod term;
+mod theme;
 mod view;
 
 use std::env;
@@ -14,6 +15,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crate::blob::Blob;
 use crate::input::{InputOutcome, InputState, Key};
 use crate::term::TermState;
+use crate::theme::Theme;
 use crate::view::View;
 
 struct EventReader {
@@ -96,6 +98,11 @@ fn help(st: i32) -> ! {
     println!();
     println!("    {y}invocation:{n} hexr [filename]");
     println!("    {y}invocation:{n} [command] | hexr");
+    println!("    {y}invocation:{n} hexr [--theme <name>|--theme=<name>] [filename]");
+    println!(
+        "                  themes: terminal, kanagawa, tokyonight, catppuccin, gruvbox, material-ocean, nord, monokai"
+    );
+    println!("                  default: terminal color scheme");
     println!();
     println!("    {y}keys:{n}");
     println!();
@@ -148,10 +155,19 @@ fn help(st: i32) -> ! {
     std::process::exit(st);
 }
 
-fn parse_args() -> Result<Option<String>, i32> {
+#[derive(Clone, Debug)]
+struct CliOptions {
+    filename: Option<String>,
+    theme: Theme,
+}
+
+fn parse_args() -> Result<CliOptions, String> {
     let mut filename: Option<String> = None;
+    let mut theme = Theme::terminal();
     let mut parse_flags = true;
-    for arg in env::args().skip(1) {
+    let mut args = env::args().skip(1);
+
+    while let Some(arg) = args.next() {
         if arg == "--" {
             parse_flags = false;
             continue;
@@ -163,16 +179,37 @@ fn parse_args() -> Result<Option<String>, i32> {
             version();
             std::process::exit(0);
         }
+        if parse_flags && (arg == "--theme" || arg == "-t") {
+            let Some(name) = args.next() else {
+                return Err("missing value for --theme".to_string());
+            };
+            theme = Theme::from_name(&name).ok_or_else(|| {
+                format!(
+                    "unknown theme \"{name}\". Available: {}",
+                    Theme::available_names().join(", ")
+                )
+            })?;
+            continue;
+        }
+        if parse_flags && let Some(name) = arg.strip_prefix("--theme=") {
+            theme = Theme::from_name(name).ok_or_else(|| {
+                format!(
+                    "unknown theme \"{name}\". Available: {}",
+                    Theme::available_names().join(", ")
+                )
+            })?;
+            continue;
+        }
         if parse_flags && arg.starts_with('-') {
-            return Err(1);
+            return Err(format!("unknown option: {arg}"));
         }
         if filename.is_none() {
             filename = Some(arg);
         } else {
-            return Err(1);
+            return Err("too many positional arguments".to_string());
         }
     }
-    Ok(filename)
+    Ok(CliOptions { filename, theme })
 }
 
 #[cfg(unix)]
@@ -198,14 +235,17 @@ fn suspend_terminal(
 }
 
 fn run() -> io::Result<()> {
-    let filename = match parse_args() {
-        Ok(filename) => filename,
-        Err(status) => help(status),
+    let cli = match parse_args() {
+        Ok(opts) => opts,
+        Err(msg) => {
+            eprintln!("{msg}");
+            help(1);
+        }
     };
 
     let mut blob = Blob::default();
     if !io::stdin().is_terminal() {
-        if filename.is_some() {
+        if cli.filename.is_some() {
             help(1);
         }
         let mut stdin = io::stdin().lock();
@@ -213,7 +253,7 @@ fn run() -> io::Result<()> {
         stdin.read_to_end(&mut buf)?;
         blob.load_stream(buf.as_slice())?;
     } else {
-        blob.load(filename.as_deref())?;
+        blob.load(cli.filename.as_deref())?;
     }
 
     let mut term = TermState::default();
@@ -221,7 +261,7 @@ fn run() -> io::Result<()> {
     term.visual()?;
     let _guard = TerminalGuard { term: &term };
 
-    let mut view = View::new(term.is_basic);
+    let mut view = View::new(term.is_basic, cli.theme);
     let mut input = InputState::default();
     let mut reader = EventReader::new();
     let mut quit = false;

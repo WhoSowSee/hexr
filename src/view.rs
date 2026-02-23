@@ -5,6 +5,7 @@ use crate::ansi;
 use crate::blob::Blob;
 use crate::common::{CONFIG_ROUND_COLS, Mode, bit_length};
 use crate::input::InputState;
+use crate::theme::Theme;
 
 #[derive(Clone, Debug)]
 pub struct View {
@@ -18,10 +19,11 @@ pub struct View {
     pub cols: usize,
     pub pos_digits: usize,
     pub color: bool,
+    pub theme: Theme,
 }
 
 impl View {
-    pub fn new(term_is_basic: bool) -> Self {
+    pub fn new(term_is_basic: bool, theme: Theme) -> Self {
         Self {
             start: 0,
             dirty: Vec::new(),
@@ -33,6 +35,7 @@ impl View {
             cols: 0,
             pos_digits: 4,
             color: !term_is_basic,
+            theme,
         }
     }
 
@@ -141,14 +144,14 @@ impl View {
         }
         print!("{:width$}  {}", "", msg, width = self.pos_digits);
         if self.color && color.is_some() {
-            print!("{}", ansi::COLOR_NORMAL);
+            print!("{}", self.theme.reset);
         }
         let _ = io::stdout().flush();
         self.dirty[self.rows - 1] = 2;
     }
 
     pub fn error(&mut self, msg: &str) {
-        self.message(msg, Some(ansi::COLOR_RED));
+        self.message(msg, Some(self.theme.red));
     }
 
     fn printable_byte(b: u8) -> char {
@@ -169,7 +172,7 @@ impl View {
 
         if off <= input.cur && input.cur < off + self.cols {
             if self.color {
-                hex.push_str(ansi::COLOR_YELLOW);
+                hex.push_str(self.theme.yellow);
             }
             let digits_width = self.pos_digits * 4;
             let max_visible = 1usize
@@ -185,7 +188,7 @@ impl View {
                 width = self.pos_digits
             ));
             if self.color {
-                hex.push_str(ansi::COLOR_NORMAL);
+                hex.push_str(self.theme.normal);
             }
         } else {
             hex.push_str(&format!("{:0width$x}: ", off, width = self.pos_digits));
@@ -211,9 +214,9 @@ impl View {
 
             if idx == input.cur {
                 let next_color = if idx >= blob.len() {
-                    ansi::COLOR_RED
+                    self.theme.red
                 } else {
-                    ansi::COLOR_YELLOW
+                    self.theme.yellow
                 };
                 if self.color && Some(next_color) != last_color {
                     hex.push_str(next_color);
@@ -263,15 +266,15 @@ impl View {
                 last_color = Some(next_color);
             } else {
                 let next_color = if in_selection {
-                    ansi::COLOR_YELLOW
+                    self.theme.yellow
                 } else if (b as char).is_ascii_alphanumeric() {
-                    ansi::COLOR_CYAN
+                    self.theme.cyan
                 } else if (b as char).is_ascii_graphic() || b == b' ' {
-                    ansi::COLOR_BLUE
+                    self.theme.blue
                 } else if b == 0 {
-                    ansi::COLOR_RED
+                    self.theme.red
                 } else {
-                    ansi::COLOR_NORMAL
+                    self.theme.normal
                 };
 
                 if self.color && Some(next_color) != last_color {
@@ -298,11 +301,11 @@ impl View {
         }
 
         if self.color {
-            hex.push_str(ansi::COLOR_NORMAL);
+            hex.push_str(self.theme.normal);
         }
         format!(
             "{hex}|{ascii}{}|",
-            if self.color { ansi::COLOR_NORMAL } else { "" }
+            if self.color { self.theme.reset } else { "" }
         )
     }
 

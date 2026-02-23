@@ -340,17 +340,23 @@ impl InputState {
         view.adjust(blob, self);
     }
 
-    fn get_line<F>(&mut self, prefix: char, read_key: &mut F) -> io::Result<Option<String>>
+    fn get_line<F>(
+        &mut self,
+        prefix: char,
+        prompt_color: &str,
+        normal_color: &str,
+        read_key: &mut F,
+    ) -> io::Result<Option<String>>
     where
         F: FnMut() -> io::Result<Option<Key>>,
     {
         print!(
             "{}{}{}{}{}",
             ansi::BOLD_ON,
-            ansi::COLOR_YELLOW,
+            prompt_color,
             prefix,
             ansi::BOLD_OFF,
-            ansi::COLOR_NORMAL
+            normal_color
         );
         print!("{}", ansi::SHOW_CURSOR);
         io::stdout().flush()?;
@@ -519,7 +525,9 @@ impl InputState {
             print!("{}", ansi::CLEAR_LINE);
 
             let prefix = if self.mode == Mode::Command { ':' } else { '/' };
-            if let Some(line) = self.get_line(prefix, read_key)? {
+            if let Some(line) =
+                self.get_line(prefix, view.theme.yellow, view.theme.normal, read_key)?
+            {
                 match self.mode {
                     Mode::Command => self.input_cmd(view, blob, &line, quit),
                     Mode::Search => self.input_search(view, blob, &line),
