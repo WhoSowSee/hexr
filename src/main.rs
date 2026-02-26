@@ -16,7 +16,7 @@ use crate::blob::Blob;
 use crate::input::{InputOutcome, InputState, Key, KeyBindings};
 use crate::term::TermState;
 use crate::theme::Theme;
-use crate::view::View;
+use crate::view::{View, ViewStyle};
 
 struct EventReader {
     pending_resize: bool,
@@ -84,7 +84,11 @@ impl Drop for TerminalGuard<'_> {
 }
 
 fn version() {
-    println!("This is hexr version 2026.01.11-rs.");
+    println!(
+        "{} {}",
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION")
+    );
 }
 
 fn help(st: i32) -> ! {
@@ -94,28 +98,27 @@ fn help(st: i32) -> ! {
     let n = if tty { ansi::COLOR_NORMAL } else { "" };
 
     println!();
-    println!("    {g}hexr: a minimalistic hex editor{n}");
+    println!("    {g}hexr: a minimalistic terminal hex editor{n}");
     println!("    -------------------------------");
     println!();
+    println!("    {y}invocation:{n} hexr");
     println!("    {y}invocation:{n} hexr [filename]");
     println!("    {y}invocation:{n} [command] | hexr");
-    println!("    {y}invocation:{n} hexr [--theme <name>|--theme=<name>] [filename]");
-    println!(
-        "    {y}invocation:{n} hexr [--keymap <standard|vim>|--keymap=<name>|--vim] [filename]"
-    );
+    println!("    {y}invocation:{n} hexr [--theme <name>] [filename]");
+    println!("    {y}invocation:{n} hexr [--keymap <standard|vim>] [filename]");
+    println!("    {y}invocation:{n} hexr [--view <pretty|simple>] [filename]");
     println!();
     println!(
         "                themes: terminal, kanagawa, tokyonight, catppuccin\n                 gruvbox, material-ocean, nord, monokai"
     );
     println!("                default theme: terminal color scheme");
     println!("                default keymap: standard");
+    println!("                default view: pretty");
     println!();
     println!("    {y}shared keys (standard & vim):{n}");
     println!();
     println!("arrow keys      move cursor");
     println!("escape          abort selection / reset soft input state");
-    println!("(hex digits)    edit bytes (in hex mode)");
-    println!("(printable)     edit bytes (in ascii mode)");
     println!(":               enter command");
     println!("/               search");
     println!("n N             jump to next/previous match");
@@ -157,8 +160,8 @@ fn help(st: i32) -> ! {
     println!("p               paste");
     println!("P               paste and move cursor");
     println!("ctrl+w ctrl+e   scroll up/down one page");
-    println!("g, G            jump to start/end of screen or file");
-    println!("^, $            jump to start/end of current line");
+    println!("g G             jump to start/end of screen or file");
+    println!("^ $             jump to start/end of current line");
     println!("ctrl+a ctrl+d   increment/decrement current byte");
     println!("ctrl+z          suspend editor; use \"fg\" to continue");
     println!();
@@ -184,6 +187,7 @@ struct CliOptions {
     filename: Option<String>,
     theme: Theme,
     key_bindings: KeyBindings,
+    view_style: ViewStyle,
 }
 
 fn parse_args() -> Result<CliOptions, String> {
@@ -195,6 +199,15 @@ fn parse_key_bindings(name: &str) -> Result<KeyBindings, String> {
         .ok_or_else(|| format!("Unknown keymap \"{name}\". Available: standard, vim"))
 }
 
+fn parse_view_style(name: &str) -> Result<ViewStyle, String> {
+    ViewStyle::from_name(name).ok_or_else(|| {
+        format!(
+            "Unknown view \"{name}\". Available: {}",
+            ViewStyle::available_names().join(", ")
+        )
+    })
+}
+
 fn parse_args_from<I>(args: I) -> Result<CliOptions, String>
 where
     I: IntoIterator<Item = String>,
@@ -202,6 +215,7 @@ where
     let mut filename: Option<String> = None;
     let mut theme = Theme::terminal();
     let mut key_bindings = KeyBindings::default();
+    let mut view_style = ViewStyle::default();
     let mut parse_flags = true;
     let mut args = args.into_iter();
 
@@ -236,6 +250,13 @@ where
             key_bindings = parse_key_bindings(&name)?;
             continue;
         }
+        if parse_flags && arg == "--view" {
+            let Some(name) = args.next() else {
+                return Err("Missing value for --view".to_string());
+            };
+            view_style = parse_view_style(&name)?;
+            continue;
+        }
         if parse_flags && let Some(name) = arg.strip_prefix("--theme=") {
             theme = Theme::from_name(name).ok_or_else(|| {
                 format!(
@@ -253,8 +274,20 @@ where
             key_bindings = parse_key_bindings(name)?;
             continue;
         }
+        if parse_flags && let Some(name) = arg.strip_prefix("--view=") {
+            view_style = parse_view_style(name)?;
+            continue;
+        }
         if parse_flags && arg == "--vim" {
             key_bindings = KeyBindings::Vim;
+            continue;
+        }
+        if parse_flags && arg == "--simple" {
+            view_style = ViewStyle::Simple;
+            continue;
+        }
+        if parse_flags && arg == "--pretty" {
+            view_style = ViewStyle::Pretty;
             continue;
         }
         if parse_flags && arg.starts_with('-') {
@@ -270,6 +303,7 @@ where
         filename,
         theme,
         key_bindings,
+        view_style,
     })
 }
 
@@ -323,6 +357,7 @@ fn run() -> io::Result<()> {
     let _guard = TerminalGuard { term: &term };
 
     let mut view = View::new(term.is_basic, cli.theme);
+    view.style = cli.view_style;
     let mut input = InputState::with_key_bindings(cli.key_bindings);
     let mut reader = EventReader::new();
     let mut quit = false;

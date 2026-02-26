@@ -28,6 +28,15 @@ mod view {
         }
 
         #[test]
+        fn max_cols_accounts_for_simple_layout_width() {
+            let mut view = View::with_style(true, Theme::terminal(), ViewStyle::Simple);
+            view.width = 80;
+            view.pos_digits = 4;
+
+            assert_eq!(view.max_cols(), 18);
+        }
+
+        #[test]
         fn render_line_uses_box_drawing_separators() {
             let mut blob = Blob::default();
             blob.insert(0, b"ABCD", false);
@@ -52,6 +61,30 @@ mod view {
         }
 
         #[test]
+        fn render_line_in_simple_mode_uses_legacy_separators() {
+            let mut blob = Blob::default();
+            blob.insert(0, b"ABCD", false);
+
+            let mut view = View::with_style(true, Theme::terminal(), ViewStyle::Simple);
+            view.cols = 4;
+            view.rows = 4;
+            view.pos_digits = 4;
+
+            let input = InputState {
+                cur: 10,
+                sel: 10,
+                ..InputState::default()
+            };
+
+            let line = view.render_line(&blob, &input, 0, blob.len());
+
+            assert!(line.starts_with("0000: "));
+            assert!(line.contains("|ABCD|"));
+            assert!(!line.starts_with("│"));
+            assert!(!line.contains("│ABCD│"));
+        }
+
+        #[test]
         fn cursor_line_keeps_marker_and_border() {
             let mut blob = Blob::default();
             blob.insert(0, b"01234567", false);
@@ -70,6 +103,28 @@ mod view {
             let line = view.render_line(&blob, &input, 0, blob.len());
 
             assert!(line.starts_with("│0001>│"));
+        }
+
+        #[test]
+        fn simple_mode_cursor_line_keeps_legacy_marker_prefix() {
+            let mut blob = Blob::default();
+            blob.insert(0, b"01234567", false);
+
+            let mut view = View::with_style(true, Theme::terminal(), ViewStyle::Simple);
+            view.cols = 4;
+            view.rows = 4;
+            view.pos_digits = 4;
+
+            let input = InputState {
+                cur: 1,
+                sel: 1,
+                ..InputState::default()
+            };
+
+            let line = view.render_line(&blob, &input, 0, blob.len());
+
+            assert!(line.starts_with("0001> "));
+            assert!(!line.starts_with("│0001>│"));
         }
 
         #[test]
@@ -168,6 +223,27 @@ mod view {
 
             assert!(line.starts_with("│0010 │"));
             assert!(line.ends_with('│'));
+            assert!(!line.contains('\n'));
+        }
+
+        #[test]
+        fn simple_mode_renders_full_ascii_column_beyond_last_offset() {
+            let blob = Blob::default();
+
+            let mut view = View::with_style(true, Theme::terminal(), ViewStyle::Simple);
+            view.cols = 4;
+            view.pos_digits = 4;
+
+            let input = InputState {
+                cur: 0,
+                sel: 0,
+                ..InputState::default()
+            };
+
+            let line = view.render_line(&blob, &input, 0x10, 1);
+
+            assert!(line.starts_with("0010: "));
+            assert!(line.contains("|    |"));
             assert!(!line.contains('\n'));
         }
     }

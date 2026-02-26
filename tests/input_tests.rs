@@ -20,7 +20,6 @@ mod input {
         use crate::theme::Theme;
         use crate::view::View;
 
-
         include!("input_tests/basic_and_standard.rs");
         include!("input_tests/vim_mode.rs");
         include!("input_tests/standard_save.rs");

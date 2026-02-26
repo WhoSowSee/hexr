@@ -7,6 +7,29 @@ use crate::common::{CONFIG_ROUND_COLS, Mode, bit_length};
 use crate::input::InputState;
 use crate::theme::Theme;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewStyle {
+    #[default]
+    Pretty,
+    Simple,
+}
+
+impl ViewStyle {
+    pub fn from_name(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("pretty") {
+            Some(Self::Pretty)
+        } else if name.eq_ignore_ascii_case("simple") {
+            Some(Self::Simple)
+        } else {
+            None
+        }
+    }
+
+    pub fn available_names() -> &'static [&'static str] {
+        &["pretty", "simple"]
+    }
+}
+
 const BOX_VERTICAL: char = '│';
 const BOX_HORIZONTAL: char = '─';
 const BOX_TOP_LEFT: char = '╭';
@@ -33,11 +56,16 @@ pub struct View {
     pub pos_digits: usize,
     pub color: bool,
     pub theme: Theme,
+    pub style: ViewStyle,
     pub status_active: bool,
 }
 
 impl View {
     pub fn new(term_is_basic: bool, theme: Theme) -> Self {
+        Self::with_style(term_is_basic, theme, ViewStyle::default())
+    }
+
+    pub fn with_style(term_is_basic: bool, theme: Theme, style: ViewStyle) -> Self {
         Self {
             start: 0,
             dirty: Vec::new(),
@@ -50,6 +78,7 @@ impl View {
             pos_digits: 4,
             color: !term_is_basic,
             theme,
+            style,
             status_active: false,
         }
     }
@@ -59,8 +88,12 @@ impl View {
     }
 
     fn max_cols(&self) -> usize {
-        let overhead =
-            self.pos_digits + LEFT_BORDER_WIDTH + OFFSET_SUFFIX_WIDTH + ASCII_BORDERS_WIDTH;
+        let overhead = match self.style {
+            ViewStyle::Pretty => {
+                self.pos_digits + LEFT_BORDER_WIDTH + OFFSET_SUFFIX_WIDTH + ASCII_BORDERS_WIDTH
+            }
+            ViewStyle::Simple => self.pos_digits + ": ".len() + "||".len(),
+        };
         if self.width <= overhead {
             return 0;
         }
@@ -76,7 +109,10 @@ impl View {
     }
 
     pub fn status_line(&self) -> usize {
-        self.rows + 1
+        match self.style {
+            ViewStyle::Pretty => self.rows + 1,
+            ViewStyle::Simple => self.rows.saturating_sub(1),
+        }
     }
 
     fn clamp_line(&self, line: usize) -> usize {
@@ -97,13 +133,15 @@ impl View {
         }
         self.status_active = true;
 
-        // Show the table bottom border one row above the prompt line.
-        ansi::cursor_line(self.clamp_line(self.rows));
-        print!("{}", ansi::CLEAR_LINE);
-        if self.color {
-            print!("{}", self.theme.normal);
+        if self.style == ViewStyle::Pretty {
+            // Show the table bottom border one row above the prompt line.
+            ansi::cursor_line(self.clamp_line(self.rows));
+            print!("{}", ansi::CLEAR_LINE);
+            if self.color {
+                print!("{}", self.theme.normal);
+            }
+            print!("{}", self.render_frame_border(false));
         }
-        print!("{}", self.render_frame_border(false));
 
         ansi::cursor_line(self.clamp_line(self.status_line()));
         print!("{}", ansi::CLEAR_LINE);
@@ -179,7 +217,10 @@ impl View {
             return;
         }
 
-        self.rows = self.height.saturating_sub(FRAME_LINES);
+        self.rows = match self.style {
+            ViewStyle::Pretty => self.height.saturating_sub(FRAME_LINES),
+            ViewStyle::Simple => self.height,
+        };
 
         let max_cols = self.max_cols();
         if !self.cols_fixed || self.cols > max_cols {
@@ -246,34 +287,62 @@ impl View {
         let sel_end = max(input.cur, input.sel);
         let mut last_color: Option<&'static str> = None;
 
-        if self.color {
+        if self.color && self.style == ViewStyle::Pretty {
             hex.push_str(self.theme.normal);
         }
 
         if off <= input.cur && input.cur < off + self.cols {
-            hex.push(BOX_VERTICAL);
-
             let marker = if input.mode_insert { '+' } else { '>' };
-            if self.color {
-                hex.push_str(self.theme.yellow);
+            match self.style {
+                ViewStyle::Pretty => {
+                    hex.push(BOX_VERTICAL);
+                    if self.color {
+                        hex.push_str(self.theme.yellow);
+                    }
+                    hex.push_str(&format!(
+                        "{:0width$x}{marker}",
+                        input.cur,
+                        width = self.pos_digits
+                    ));
+                    if self.color {
+                        hex.push_str(self.theme.normal);
+                    }
+                    hex.push(BOX_VERTICAL);
+                }
+                ViewStyle::Simple => {
+                    if self.color {
+                        hex.push_str(self.theme.yellow);
+                    }
+                    let digits_width = self.pos_digits * 4;
+                    let max_visible = 1usize
+                        .checked_shl(digits_width as u32)
+                        .unwrap_or(usize::MAX);
+                    let space = if input.cur >= max_visible { "" } else { " " };
+                    hex.push_str(&format!(
+                        "{:0width$x}{marker}{space}",
+                        input.cur,
+                        width = self.pos_digits
+                    ));
+                    if self.color {
+                        hex.push_str(self.theme.normal);
+                    }
+                }
             }
-            hex.push_str(&format!(
-                "{:0width$x}{marker}",
-                input.cur,
-                width = self.pos_digits
-            ));
-            if self.color {
-                hex.push_str(self.theme.normal);
-            }
-            hex.push(BOX_VERTICAL);
         } else {
-            hex.push_str(&format!(
-                "{}{:0width$x} {}",
-                BOX_VERTICAL,
-                off,
-                BOX_VERTICAL,
-                width = self.pos_digits
-            ));
+            match self.style {
+                ViewStyle::Pretty => {
+                    hex.push_str(&format!(
+                        "{}{:0width$x} {}",
+                        BOX_VERTICAL,
+                        off,
+                        BOX_VERTICAL,
+                        width = self.pos_digits
+                    ));
+                }
+                ViewStyle::Simple => {
+                    hex.push_str(&format!("{:0width$x}: ", off, width = self.pos_digits));
+                }
+            }
         }
 
         for j in 0..self.cols {
@@ -386,12 +455,18 @@ impl View {
         if self.color {
             hex.push_str(self.theme.normal);
         }
-        format!(
-            "{hex}{}{ascii}{}{}",
-            BOX_VERTICAL,
-            if self.color { self.theme.reset } else { "" },
-            BOX_VERTICAL,
-        )
+        match self.style {
+            ViewStyle::Pretty => format!(
+                "{hex}{}{ascii}{}{}",
+                BOX_VERTICAL,
+                if self.color { self.theme.reset } else { "" },
+                BOX_VERTICAL,
+            ),
+            ViewStyle::Simple => format!(
+                "{hex}|{ascii}{}|",
+                if self.color { self.theme.reset } else { "" }
+            ),
+        }
     }
 
     pub fn update(&mut self, blob: &Blob, input: &InputState, _term_is_basic: bool) {
@@ -407,34 +482,54 @@ impl View {
             self.scroll = 0;
         }
 
-        ansi::cursor_line(self.clamp_line(0));
-        print!("{}", ansi::CLEAR_LINE);
-        if self.color {
-            print!("{}", self.theme.normal);
-        }
-        print!("{}", self.render_frame_border(true));
+        match self.style {
+            ViewStyle::Pretty => {
+                ansi::cursor_line(self.clamp_line(0));
+                print!("{}", ansi::CLEAR_LINE);
+                if self.color {
+                    print!("{}", self.theme.normal);
+                }
+                print!("{}", self.render_frame_border(true));
 
-        for line in 0..visible_rows {
-            if self.dirty[line] == 0 {
-                continue;
-            }
-            self.dirty[line] -= 1;
-            if self.dirty[line] != 0 {
-                continue;
-            }
-            let off = self.start + line * self.cols;
-            ansi::cursor_line(self.clamp_line(line + 1));
-            print!("{}", ansi::CLEAR_LINE);
-            let rendered = self.render_line(blob, input, off, last);
-            print!("{rendered}");
-        }
+                for line in 0..visible_rows {
+                    if self.dirty[line] == 0 {
+                        continue;
+                    }
+                    self.dirty[line] -= 1;
+                    if self.dirty[line] != 0 {
+                        continue;
+                    }
+                    let off = self.start + line * self.cols;
+                    ansi::cursor_line(self.clamp_line(line + 1));
+                    print!("{}", ansi::CLEAR_LINE);
+                    let rendered = self.render_line(blob, input, off, last);
+                    print!("{rendered}");
+                }
 
-        ansi::cursor_line(self.clamp_line(visible_rows + 1));
-        print!("{}", ansi::CLEAR_LINE);
-        if self.color {
-            print!("{}", self.theme.normal);
+                ansi::cursor_line(self.clamp_line(visible_rows + 1));
+                print!("{}", ansi::CLEAR_LINE);
+                if self.color {
+                    print!("{}", self.theme.normal);
+                }
+                print!("{}", self.render_frame_border(false));
+            }
+            ViewStyle::Simple => {
+                for line in 0..visible_rows {
+                    if self.dirty[line] == 0 {
+                        continue;
+                    }
+                    self.dirty[line] -= 1;
+                    if self.dirty[line] != 0 {
+                        continue;
+                    }
+                    let off = self.start + line * self.cols;
+                    ansi::cursor_line(self.clamp_line(line));
+                    print!("{}", ansi::CLEAR_LINE);
+                    let rendered = self.render_line(blob, input, off, last);
+                    print!("{rendered}");
+                }
+            }
         }
-        print!("{}", self.render_frame_border(false));
 
         let _ = io::stdout().flush();
     }
