@@ -1,1 +1,19 @@
-/target
+# Rust
+/target/
+**/*.rs.bk
+
+# IDE
+.vscode/
+.zed/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
