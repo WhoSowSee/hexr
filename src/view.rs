@@ -7,6 +7,19 @@ use crate::common::{CONFIG_ROUND_COLS, Mode, bit_length};
 use crate::input::InputState;
 use crate::theme::Theme;
 
+const BOX_VERTICAL: char = '│';
+const BOX_HORIZONTAL: char = '─';
+const BOX_TOP_LEFT: char = '╭';
+const BOX_BOTTOM_LEFT: char = '╰';
+const BOX_TOP_RIGHT: char = '╮';
+const BOX_BOTTOM_RIGHT: char = '╯';
+const BOX_TOP_JOIN: char = '┬';
+const BOX_BOTTOM_JOIN: char = '┴';
+const LEFT_BORDER_WIDTH: usize = 1;
+const OFFSET_SUFFIX_WIDTH: usize = 2;
+const ASCII_BORDERS_WIDTH: usize = 2;
+const FRAME_LINES: usize = 2;
+
 #[derive(Clone, Debug)]
 pub struct View {
     pub start: usize,
@@ -20,6 +33,7 @@ pub struct View {
     pub pos_digits: usize,
     pub color: bool,
     pub theme: Theme,
+    pub status_active: bool,
 }
 
 impl View {
@@ -36,6 +50,7 @@ impl View {
             pos_digits: 4,
             color: !term_is_basic,
             theme,
+            status_active: false,
         }
     }
 
@@ -44,11 +59,74 @@ impl View {
     }
 
     fn max_cols(&self) -> usize {
-        let overhead = self.pos_digits + ": ".len() + "||".len();
+        let overhead =
+            self.pos_digits + LEFT_BORDER_WIDTH + OFFSET_SUFFIX_WIDTH + ASCII_BORDERS_WIDTH;
         if self.width <= overhead {
             return 0;
         }
         (self.width - overhead) / "xx c".len()
+    }
+
+    fn visible_rows(&self, input: &InputState) -> usize {
+        if matches!(input.mode, Mode::Command | Mode::Search) || self.status_active {
+            self.rows.saturating_sub(1)
+        } else {
+            self.rows
+        }
+    }
+
+    pub fn status_line(&self) -> usize {
+        self.rows + 1
+    }
+
+    fn clamp_line(&self, line: usize) -> usize {
+        if self.height == 0 {
+            0
+        } else {
+            min(line, self.height - 1)
+        }
+    }
+
+    pub fn has_status_line(&self) -> bool {
+        self.status_active
+    }
+
+    pub fn begin_status_prompt(&mut self) {
+        if self.rows == 0 {
+            return;
+        }
+        self.status_active = true;
+
+        // Show the table bottom border one row above the prompt line.
+        ansi::cursor_line(self.clamp_line(self.rows));
+        print!("{}", ansi::CLEAR_LINE);
+        if self.color {
+            print!("{}", self.theme.normal);
+        }
+        print!("{}", self.render_frame_border(false));
+
+        ansi::cursor_line(self.clamp_line(self.status_line()));
+        print!("{}", ansi::CLEAR_LINE);
+    }
+
+    pub fn clear_status_line(&mut self) {
+        self.status_active = false;
+        ansi::cursor_line(self.clamp_line(self.status_line()));
+        print!("{}", ansi::CLEAR_LINE);
+    }
+
+    fn render_frame_border(&self, top: bool) -> String {
+        let (left, join, right) = if top {
+            (BOX_TOP_LEFT, BOX_TOP_JOIN, BOX_TOP_RIGHT)
+        } else {
+            (BOX_BOTTOM_LEFT, BOX_BOTTOM_JOIN, BOX_BOTTOM_RIGHT)
+        };
+
+        let offset_seg = BOX_HORIZONTAL.to_string().repeat(self.pos_digits + 1);
+        let hex_seg = BOX_HORIZONTAL.to_string().repeat(self.cols * 3);
+        let ascii_seg = BOX_HORIZONTAL.to_string().repeat(self.cols);
+
+        format!("{left}{offset_seg}{join}{hex_seg}{join}{ascii_seg}{right}")
     }
 
     fn satadd(x: usize, y: usize, bound: usize) -> usize {
@@ -101,7 +179,7 @@ impl View {
             return;
         }
 
-        self.rows = self.height;
+        self.rows = self.height.saturating_sub(FRAME_LINES);
 
         let max_cols = self.max_cols();
         if !self.cols_fixed || self.cols > max_cols {
@@ -135,8 +213,7 @@ impl View {
         if self.rows == 0 {
             return;
         }
-        ansi::cursor_line(self.rows - 1);
-        print!("{}", ansi::CLEAR_LINE);
+        self.begin_status_prompt();
         if self.color
             && let Some(color) = color
         {
@@ -147,7 +224,6 @@ impl View {
             print!("{}", self.theme.reset);
         }
         let _ = io::stdout().flush();
-        self.dirty[self.rows - 1] = 2;
     }
 
     pub fn error(&mut self, msg: &str) {
@@ -170,28 +246,34 @@ impl View {
         let sel_end = max(input.cur, input.sel);
         let mut last_color: Option<&'static str> = None;
 
+        if self.color {
+            hex.push_str(self.theme.normal);
+        }
+
         if off <= input.cur && input.cur < off + self.cols {
+            hex.push(BOX_VERTICAL);
+
+            let marker = if input.mode_insert { '+' } else { '>' };
             if self.color {
                 hex.push_str(self.theme.yellow);
             }
-            let digits_width = self.pos_digits * 4;
-            let max_visible = 1usize
-                .checked_shl(digits_width as u32)
-                .unwrap_or(usize::MAX);
-            let space = if input.cur >= max_visible { "" } else { " " };
-            let marker = if input.mode_insert { '+' } else { '>' };
             hex.push_str(&format!(
-                "{:0width$x}{}{}",
+                "{:0width$x}{marker}",
                 input.cur,
-                marker,
-                space,
                 width = self.pos_digits
             ));
             if self.color {
                 hex.push_str(self.theme.normal);
             }
+            hex.push(BOX_VERTICAL);
         } else {
-            hex.push_str(&format!("{:0width$x}: ", off, width = self.pos_digits));
+            hex.push_str(&format!(
+                "{}{:0width$x} {}",
+                BOX_VERTICAL,
+                off,
+                BOX_VERTICAL,
+                width = self.pos_digits
+            ));
         }
 
         for j in 0..self.cols {
@@ -208,6 +290,7 @@ impl View {
             if idx >= last {
                 for _ in j..self.cols {
                     hex.push_str("   ");
+                    ascii.push(' ');
                 }
                 break;
             }
@@ -304,28 +387,34 @@ impl View {
             hex.push_str(self.theme.normal);
         }
         format!(
-            "{hex}|{ascii}{}|",
-            if self.color { self.theme.reset } else { "" }
+            "{hex}{}{ascii}{}{}",
+            BOX_VERTICAL,
+            if self.color { self.theme.reset } else { "" },
+            BOX_VERTICAL,
         )
     }
 
-    pub fn update(&mut self, blob: &Blob, input: &InputState, term_is_basic: bool) {
+    pub fn update(&mut self, blob: &Blob, input: &InputState, _term_is_basic: bool) {
         if matches!(input.mode, Mode::Command | Mode::Search) {
             print!("{}", ansi::HIDE_CURSOR);
         }
 
+        let visible_rows = self.visible_rows(input);
         let last = max(blob.len(), input.cur + 1);
 
         if self.scroll != 0 {
-            if !term_is_basic {
-                ansi::scroll(self.scroll);
-            } else {
-                self.dirty_from(0);
-            }
+            self.dirty_from(0);
             self.scroll = 0;
         }
 
-        for line in 0..self.rows {
+        ansi::cursor_line(self.clamp_line(0));
+        print!("{}", ansi::CLEAR_LINE);
+        if self.color {
+            print!("{}", self.theme.normal);
+        }
+        print!("{}", self.render_frame_border(true));
+
+        for line in 0..visible_rows {
             if self.dirty[line] == 0 {
                 continue;
             }
@@ -334,13 +423,18 @@ impl View {
                 continue;
             }
             let off = self.start + line * self.cols;
-            ansi::cursor_line(line);
+            ansi::cursor_line(self.clamp_line(line + 1));
             print!("{}", ansi::CLEAR_LINE);
-            if off < last {
-                let rendered = self.render_line(blob, input, off, last);
-                print!("{rendered}");
-            }
+            let rendered = self.render_line(blob, input, off, last);
+            print!("{rendered}");
         }
+
+        ansi::cursor_line(self.clamp_line(visible_rows + 1));
+        print!("{}", ansi::CLEAR_LINE);
+        if self.color {
+            print!("{}", self.theme.normal);
+        }
+        print!("{}", self.render_frame_border(false));
 
         let _ = io::stdout().flush();
     }

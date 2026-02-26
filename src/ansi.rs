@@ -21,14 +21,6 @@ pub const HIDE_CURSOR: &str = "\x1b[?25l";
 pub const ENTER_ALTERNATE_SCREEN: &str = "\x1b[?1049h\x1b[0;0H";
 pub const LEAVE_ALTERNATE_SCREEN: &str = "\x1b[?1049l";
 
-pub fn scroll(amount: isize) {
-    if amount == 0 {
-        return;
-    }
-    let dir = if amount > 0 { 'S' } else { 'T' };
-    print!("\x1b[{}{}", amount.unsigned_abs(), dir);
-}
-
 pub fn cursor_line(n: usize) {
     print!("\x1b[{}H", n + 1);
 }

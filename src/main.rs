@@ -103,7 +103,7 @@ fn help(st: i32) -> ! {
     println!(
         "    {y}invocation:{n} hexr [--keymap <standard|vim>|--keymap=<name>|--vim] [filename]"
     );
-    println!("");
+    println!();
     println!(
         "                themes: terminal, kanagawa, tokyonight, catppuccin\n                 gruvbox, material-ocean, nord, monokai"
     );
