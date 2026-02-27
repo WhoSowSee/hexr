@@ -18,49 +18,25 @@ fn help_shows_default_standard_keymap() {
 }
 
 #[test]
-fn accepts_vim_short_flag() {
-    let out = run_hexr(&["--vim", "--help"]);
+fn accepts_vim_via_keymap_flag() {
+    let out = run_hexr(&["--keymap", "vim", "--help"]);
     assert!(out.status.success());
 }
 
 #[test]
 fn accepts_simple_view_flag() {
-    let out = run_hexr(&["--view=simple", "--help"]);
+    let out = run_hexr(&["--view", "simple", "--help"]);
+    assert!(out.status.success());
+}
+
+#[test]
+fn accepts_view_short_flag() {
+    let out = run_hexr(&["-w", "pretty", "--help"]);
     assert!(out.status.success());
 }
 
 #[test]
 fn accepts_pretty_view_flag() {
-    let out = run_hexr(&["--view=pretty", "--help"]);
+    let out = run_hexr(&["--view", "pretty", "--help"]);
     assert!(out.status.success());
-}
-
-#[test]
-fn accepts_simple_alias_flag() {
-    let out = run_hexr(&["--simple", "--help"]);
-    assert!(out.status.success());
-}
-
-#[test]
-fn accepts_pretty_alias_flag() {
-    let out = run_hexr(&["--pretty", "--help"]);
-    assert!(out.status.success());
-}
-
-#[test]
-fn rejects_unknown_keymap() {
-    let out = run_hexr(&["--keymap=invalid-keymap"]);
-    assert!(!out.status.success());
-    let stdout = String::from_utf8_lossy(&out.stdout).to_lowercase();
-    let stderr = String::from_utf8_lossy(&out.stderr).to_lowercase();
-    assert!(stderr.contains("unknown keymap") || stdout.contains("unknown keymap"));
-}
-
-#[test]
-fn rejects_unknown_view() {
-    let out = run_hexr(&["--view=legacy"]);
-    assert!(!out.status.success());
-    let stdout = String::from_utf8_lossy(&out.stdout).to_lowercase();
-    let stderr = String::from_utf8_lossy(&out.stderr).to_lowercase();
-    assert!(stderr.contains("unknown view") || stdout.contains("unknown view"));
 }

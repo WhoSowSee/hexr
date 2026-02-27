@@ -98,86 +98,88 @@ fn help(st: i32) -> ! {
     let n = if tty { ansi::COLOR_NORMAL } else { "" };
 
     println!();
-    println!("    {g}hexr: a minimalistic terminal hex editor{n}");
-    println!("    -------------------------------");
+    println!("      {g}hexr: a minimalistic terminal hex editor{n}");
+    println!("      ----------------------------------------");
     println!();
-    println!("    {y}invocation:{n} hexr");
-    println!("    {y}invocation:{n} hexr [filename]");
-    println!("    {y}invocation:{n} [command] | hexr");
-    println!("    {y}invocation:{n} hexr [--theme <name>] [filename]");
-    println!("    {y}invocation:{n} hexr [--keymap <standard|vim>] [filename]");
-    println!("    {y}invocation:{n} hexr [--view <pretty|simple>] [filename]");
+    println!("      {y}invocation:{n} hexr");
+    println!("      {y}invocation:{n} hexr [filename]");
+    println!("      {y}invocation:{n} [command] | hexr");
+    println!();
+    println!("      {y}options:{n}");
+    println!("                  -h --help");
+    println!("                  -v --version");
+    println!("                  -t --theme <name>");
+    println!("                  -k --keymap <standard|vim>");
+    println!("                  -w --view <pretty|simple>");
     println!();
     println!(
-        "                themes: terminal, kanagawa, tokyonight, catppuccin\n                 gruvbox, material-ocean, nord, monokai"
+        "                  themes: terminal, kanagawa, tokyonight, catppuccin\n                   gruvbox, material-ocean, nord, monokai"
     );
-    println!("                default theme: terminal color scheme");
-    println!("                default keymap: standard");
-    println!("                default view: pretty");
+    println!("                  default theme: terminal color scheme");
+    println!("                  default keymap: standard");
+    println!("                  default view: pretty");
     println!();
-    println!("    {y}shared keys (standard & vim):{n}");
+    println!("    {y}shared keys (standard & vim){n}");
     println!();
-    println!("arrow keys      move cursor");
-    println!("escape          abort selection / reset soft input state");
-    println!(":               enter command");
-    println!("/               search");
-    println!("n N             jump to next/previous match");
-    println!("[ ]             increase/decrease number of columns");
-    println!("ctrl+g          show file name and current position");
-    println!("ctrl+l          redraw screen");
+    println!(" arrow keys       move cursor");
+    println!(" escape           abort selection / reset soft input state");
+    println!(" :                enter command");
+    println!(" /                search");
+    println!(" n N              jump to next/previous match");
+    println!(" [ ]              increase/decrease number of columns");
+    println!(" ctrl+g           show file name and current position");
+    println!(" ctrl+l           redraw screen");
     println!();
-    println!("    {y}standard keymap (default):{n}");
+    println!("    {y}standard keymap (default){n}");
     println!();
-    println!("tab             switch between hex and ascii input");
-    println!("ctrl+q          quit");
-    println!("ctrl+w ctrl+e   jump to start/end of screen/file");
-    println!("ctrl+k ctrl+j   scroll up/down one page");
-    println!("ctrl+d          delete current byte or selection");
-    println!("ctrl+n          switch between replace and insert modes");
-    println!("ctrl+s          save");
-    println!("ctrl+f          search");
-    println!("ctrl+z          undo");
-    println!("ctrl+y          redo");
-    println!("ctrl+c/x/v      copy, cut, paste");
-    println!("ctrl+p          paste and move cursor");
-    println!("ctrl+t          start/stop selection");
-    println!("ctrl+a          select all");
-    println!("+ -             increment/decrement current byte");
-    println!("ctrl+o          suspend editor; use \"fg\" to continue");
+    println!(" tab              switch between hex and ascii input");
+    println!(" ctrl+q           quit");
+    println!(" ctrl+w ctrl+e    jump to start/end of screen/file");
+    println!(" ctrl+k ctrl+j    scroll up/down one page");
+    println!(" ctrl+d           delete current byte or selection");
+    println!(" ctrl+n           switch between replace and insert modes");
+    println!(" ctrl+s           save");
+    println!(" ctrl+f           search");
+    println!(" ctrl+z ctrl+y    undo/redo");
+    println!(" ctrl+c/x/v       copy/cut/paste");
+    println!(" ctrl+p           paste and move cursor");
+    println!(" ctrl+t           start/stop selection");
+    println!(" ctrl+a           select all");
+    println!(" ctrl+o           suspend editor; use \"fg\" to continue");
+    println!(" + -              increment/decrement current byte");
     println!();
-    println!("    {y}vim keymap (--keymap vim):{n}");
+    println!("    {y}vim keymap (--keymap vim){n}");
     println!();
-    println!("q               quit");
-    println!("h j k l         move cursor");
-    println!("i               switch between replace and insert modes");
-    println!("u               undo");
-    println!("r               redo");
-    println!("t               switch between hex and ascii input");
-    println!("v               start a selection");
-    println!("x               delete current byte or selection");
-    println!("s               substitute current byte or selection");
-    println!("y               copy current byte or selection to clipboard");
-    println!("p               paste");
-    println!("P               paste and move cursor");
-    println!("ctrl+w ctrl+e   scroll up/down one page");
-    println!("g G             jump to start/end of screen or file");
-    println!("^ $             jump to start/end of current line");
-    println!("ctrl+a ctrl+d   increment/decrement current byte");
-    println!("ctrl+z          suspend editor; use \"fg\" to continue");
+    println!(" t                switch between hex and ascii input");
+    println!(" q                quit");
+    println!(" h j k l          move cursor");
+    println!(" i                switch between replace and insert modes");
+    println!(" u r              undo/redo");
+    println!(" v                start a selection");
+    println!(" x                delete current byte or selection");
+    println!(" s                substitute current byte or selection");
+    println!(" y                copy current byte or selection to clipboard");
+    println!(" p                paste");
+    println!(" P                paste and move cursor");
+    println!(" ctrl+w ctrl+e    scroll up/down one page");
+    println!(" g G              jump to start/end of screen or file");
+    println!(" ^ $              jump to start/end of current line");
+    println!(" ctrl+z           suspend editor; use \"fg\" to continue");
+    println!(" ctrl+a ctrl+d    increment/decrement current byte");
     println!();
-    println!("    {y}commands:{n}");
+    println!("    {y}commands{n}");
     println!();
-    println!("(offset)        jump to offset (supports hex/dec/oct)");
-    println!("q               quit");
-    println!("w [filename]    save");
-    println!("wq [filename]   save and quit");
-    println!("colors y/n      toggle colors");
+    println!(" (offset)         jump to offset (supports hex/dec/oct)");
+    println!(" q                quit");
+    println!(" w [filename]     save");
+    println!(" wq [filename]    save and quit");
+    println!(" colors y/n       toggle colors");
     println!();
-    println!("    {y}search syntax:{n}");
+    println!("    {y}search syntax{n}");
     println!();
-    println!("/x (hex string) search for hexadecimal bytes");
-    println!("/s (characters) search for unicode string (utf8)");
-    println!("/w (characters) search for unicode string (ucs2)");
+    println!(" /x (hex string)  search for hexadecimal bytes");
+    println!(" /s (characters)  search for unicode string (utf8)");
+    println!(" /w (characters)  search for unicode string (ucs2)");
 
     std::process::exit(st);
 }
@@ -243,51 +245,18 @@ where
             })?;
             continue;
         }
-        if parse_flags && (arg == "--keymap" || arg == "--keys" || arg == "-k") {
+        if parse_flags && (arg == "--keymap" || arg == "-k") {
             let Some(name) = args.next() else {
                 return Err("Missing value for --keymap".to_string());
             };
             key_bindings = parse_key_bindings(&name)?;
             continue;
         }
-        if parse_flags && arg == "--view" {
+        if parse_flags && (arg == "--view" || arg == "-w") {
             let Some(name) = args.next() else {
                 return Err("Missing value for --view".to_string());
             };
             view_style = parse_view_style(&name)?;
-            continue;
-        }
-        if parse_flags && let Some(name) = arg.strip_prefix("--theme=") {
-            theme = Theme::from_name(name).ok_or_else(|| {
-                format!(
-                    "unknown theme \"{name}\". Available: {}",
-                    Theme::available_names().join(", ")
-                )
-            })?;
-            continue;
-        }
-        if parse_flags
-            && let Some(name) = arg
-                .strip_prefix("--keymap=")
-                .or_else(|| arg.strip_prefix("--keys="))
-        {
-            key_bindings = parse_key_bindings(name)?;
-            continue;
-        }
-        if parse_flags && let Some(name) = arg.strip_prefix("--view=") {
-            view_style = parse_view_style(name)?;
-            continue;
-        }
-        if parse_flags && arg == "--vim" {
-            key_bindings = KeyBindings::Vim;
-            continue;
-        }
-        if parse_flags && arg == "--simple" {
-            view_style = ViewStyle::Simple;
-            continue;
-        }
-        if parse_flags && arg == "--pretty" {
-            view_style = ViewStyle::Pretty;
             continue;
         }
         if parse_flags && arg.starts_with('-') {
