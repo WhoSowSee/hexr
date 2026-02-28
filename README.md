@@ -19,6 +19,11 @@
   <img src="assets/preview.png" alt="hexr preview" width="1000px">
 </div>
 
+---
+
+> [!TIP]
+> **Russian version:** [README-RU.md](README-RU.md)
+
 ## ✨ Features
 
 - Interactive hex + ASCII editing in terminal
