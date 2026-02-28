@@ -15,6 +15,9 @@
 
 <p align="center">Minimal terminal hex editor written in Rust</p>
 
+<div style="text-align: center;">
+  <img src="assets/preview.png" alt="hexr preview" width="1000px">
+</div>
 
 ## ✨ Features
 
