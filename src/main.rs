@@ -173,6 +173,7 @@ fn help(st: i32) -> ! {
     println!(" q                quit");
     println!(" w [filename]     save");
     println!(" wq [filename]    save and quit");
+    println!(" x [filename]     save and quit");
     println!(" colors y/n       toggle colors");
     println!();
     println!("    {y}search syntax{n}");

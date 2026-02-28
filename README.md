@@ -146,6 +146,7 @@ hexr --theme nord --keymap vim --view pretty sample.bin
 - `q!` - force quit without save check
 - `w [filename]` - save
 - `wq [filename]` - save and quit
+- `x [filename]` - save and quit
 - `colors y/n` - toggle colors
 - `<offset>` - jump to offset (`hex`, `dec`, `oct` formats supported)
 

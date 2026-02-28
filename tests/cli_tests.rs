@@ -40,3 +40,11 @@ fn accepts_pretty_view_flag() {
     let out = run_hexr(&["--view", "pretty", "--help"]);
     assert!(out.status.success());
 }
+
+#[test]
+fn help_mentions_x_command_alias() {
+    let out = run_hexr(&["--help"]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("x [filename]     save and quit"));
+}

@@ -15,6 +15,15 @@ fn short_file_name(filename: Option<&str>) -> String {
         .unwrap_or_else(|| "[no name]".to_string())
 }
 
+fn quit_confirm_prompt(filename: Option<&str>) -> String {
+    if filename.is_none() {
+        return "Save changes before closing? (y,n,esc)".to_string();
+    }
+
+    let file_name = short_file_name(filename);
+    format!("Save changes to {file_name} before closing? (y,n,esc)")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(char),

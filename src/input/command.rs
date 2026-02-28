@@ -130,9 +130,10 @@ impl InputState {
             return Ok(());
         };
 
-        if cmd == "w" || cmd == "wq" {
+        let save_and_quit = cmd == "wq" || cmd == "x";
+        if cmd == "w" || save_and_quit {
             let filename = it.next();
-            if self.do_save_with_prompt(view, blob, filename, read_key)? && cmd == "wq" {
+            if self.do_save_with_prompt(view, blob, filename, read_key)? && save_and_quit {
                 self.do_quit(view, blob, quit, false);
             }
             return Ok(());

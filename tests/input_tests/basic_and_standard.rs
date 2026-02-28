@@ -38,6 +38,26 @@
         }
 
         #[test]
+        fn quit_confirm_prompt_omits_name_for_new_buffer() {
+            assert_eq!(
+                quit_confirm_prompt(None),
+                "Save changes before closing? (y,n,esc)"
+            );
+        }
+
+        #[test]
+        fn quit_confirm_prompt_keeps_name_for_existing_file() {
+            let path = std::path::PathBuf::from("nested")
+                .join("dir")
+                .join("sample.bin");
+            let path_string = path.to_string_lossy().to_string();
+            assert_eq!(
+                quit_confirm_prompt(Some(path_string.as_str())),
+                "Save changes to sample.bin before closing? (y,n,esc)"
+            );
+        }
+
+        #[test]
         fn standard_quit_confirm_can_discard_changes() {
             let mut input = InputState::default();
             let mut blob = Blob::default();
@@ -107,6 +127,41 @@
                 .expect("confirmation should succeed");
 
             assert!(quit);
+            assert_eq!(blob.filename.as_deref(), Some(path_string.as_str()));
+            assert!(path.exists());
+
+            let _ = std::fs::remove_file(path);
+        }
+
+        #[test]
+        fn command_x_saves_and_quits_like_wq() {
+            let mut input = InputState::default();
+            let mut blob = Blob::default();
+            blob.insert(0, &[0x41, 0x42], true);
+            let mut view = View::new(false, Theme::terminal());
+            let mut quit = false;
+
+            let mut path = std::env::temp_dir();
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock before unix epoch")
+                .as_nanos();
+            path.push(format!("hexr-cmd-x-save-{nonce}.bin"));
+            let path_string = path.to_string_lossy().to_string();
+
+            let mut read_key = || Ok(None);
+            input
+                .input_cmd(
+                    &mut view,
+                    &mut blob,
+                    &format!("x {}", path_string),
+                    &mut quit,
+                    &mut read_key,
+                )
+                .expect("command should execute");
+
+            assert!(quit);
+            assert!(blob.is_saved());
             assert_eq!(blob.filename.as_deref(), Some(path_string.as_str()));
             assert!(path.exists());
 

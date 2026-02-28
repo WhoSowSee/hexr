@@ -227,8 +227,7 @@ impl InputState {
             return Ok(());
         }
 
-        let file_name = short_file_name(blob.filename.as_deref());
-        let prompt = format!("Save changes to {file_name} before closing? (y,n,esc)");
+        let prompt = quit_confirm_prompt(blob.filename.as_deref());
         view.message(&prompt, Some(view.theme.yellow));
 
         loop {
