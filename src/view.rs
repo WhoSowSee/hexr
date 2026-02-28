@@ -455,17 +455,13 @@ impl View {
         if self.color {
             hex.push_str(self.theme.normal);
         }
+        let normal = if self.color { self.theme.normal } else { "" };
+        let reset = if self.color { self.theme.reset } else { "" };
         match self.style {
-            ViewStyle::Pretty => format!(
-                "{hex}{}{ascii}{}{}",
-                BOX_VERTICAL,
-                if self.color { self.theme.reset } else { "" },
-                BOX_VERTICAL,
-            ),
-            ViewStyle::Simple => format!(
-                "{hex}|{ascii}{}|",
-                if self.color { self.theme.reset } else { "" }
-            ),
+            ViewStyle::Pretty => {
+                format!("{hex}{normal}{BOX_VERTICAL}{ascii}{normal}{BOX_VERTICAL}{reset}")
+            }
+            ViewStyle::Simple => format!("{hex}{normal}|{ascii}{normal}|{reset}"),
         }
     }
 

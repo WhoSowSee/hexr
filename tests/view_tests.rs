@@ -184,6 +184,8 @@ mod view {
             );
 
             assert!(line.starts_with(&prefix));
+            let suffix = format!("{}│{}", view.theme.normal, view.theme.reset);
+            assert!(line.ends_with(&suffix));
         }
 
         #[test]
