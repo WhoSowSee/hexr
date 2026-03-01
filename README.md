@@ -1,23 +1,24 @@
 <p align="center">
   <img
     src="assets/icon.svg"
-    width="128" height="128" alt="hexr icon" />
+    height="150" alt="hexr icon" />
 </p>
-<h1 align="center">hexr</h1>
 
 <p align="center">
-  <a href="https://rust-lang.org/tools/install" target="_blank" rel="noopener noreferrer"><img alt="Rust 1.88.0" src="https://img.shields.io/badge/Rust-1.88.0%2B-C98372?style=for-the-badge&cacheSeconds=4300&labelColor=192330" /></a>
-  <a href="https://github.com/WhoSowSee/hexr/stargazers"><img src="https://img.shields.io/github/stars/WhoSowSee/hexr?colorA=192330&colorB=khaki&style=for-the-badge&cacheSeconds=4300"></a>
-  <a href="https://github.com/WhoSowSee/hexr/issues"><img src="https://img.shields.io/github/issues/WhoSowSee/hexr?colorA=192330&colorB=skyblue&style=for-the-badge&cacheSeconds=4300"></a>
-  <a href="https://github.com/WhoSowSee/hexr/contributors"><img src="https://img.shields.io/github/contributors/WhoSowSee/hexr?colorA=192330&colorB=8FD1C7&style=for-the-badge&cacheSeconds=4300"></a>
-  <a href="https://github.com/WhoSowSee/hexr/network/members"><img src="https://img.shields.io/github/forks/WhoSowSee/hexr?colorA=192330&colorB=CFA7FF&style=for-the-badge&cacheSeconds=4300"></a>
+  <a href="https://github.com/WhoSowSee/hexr/stargazers"><img src="https://img.shields.io/github/stars/WhoSowSee/hexr?colorA=192330&colorB=khaki&style=for-the-badge&cacheSeconds=4300&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMiIgZD0ibTEyIDJsMy4xMDQgNi43MjhsNy4zNTguODczbC01LjQ0IDUuMDNsMS40NDQgNy4yNjhMMTIgMTguMjhMNS41MzQgMjEuOWwxLjQ0NC03LjI2OEwxLjUzOCA5LjZsNy4zNTktLjg3M3oiLz48L3N2Zz4="></a>
+  <a href="https://github.com/WhoSowSee/hexr/issues"><img src="https://img.shields.io/github/issues/WhoSowSee/hexr?colorA=192330&colorB=skyblue&style=for-the-badge&cacheSeconds=4300&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNiIgaGVpZ2h0PSIzNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48cGF0aCBmaWxsPSIjZmZmIiBkPSJNOCA5LjVhMS41IDEuNSAwIDEgMCAwLTNhMS41IDEuNSAwIDAgMCAwIDMiLz48cGF0aCBmaWxsPSIjZmZmIiBkPSJNOCAwYTggOCAwIDEgMSAwIDE2QTggOCAwIDAgMSA4IDBNMS41IDhhNi41IDYuNSAwIDEgMCAxMyAwYTYuNSA2LjUgMCAwIDAtMTMgMCIvPjwvc3ZnPg=="></a>
+  <a href="https://github.com/WhoSowSee/hexr/network/members"><img src="https://img.shields.io/github/forks/WhoSowSee/hexr?colorA=192330&colorB=CFA7FF&style=for-the-badge&cacheSeconds=4300&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDI0IDI0Ij48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIyIj48Y2lyY2xlIGN4PSI2IiBjeT0iNSIgcj0iMyIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iNSIgcj0iMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTkiIHI9IjMiLz48cGF0aCBkPSJNNiA4djFhMyAzIDAgMCAwIDMgM2g2YTMgMyAwIDAgMCAzLTNWOG0tNiA0djQiLz48L2c+PC9zdmc+"></a>
+</p>
+<p align="center">
+  <a href="https://rust-lang.org/tools/install" target="_blank" rel="noopener noreferrer"><img alt="Rust 1.88.0" src="https://img.shields.io/badge/Rust-1.88.0%2B-C98372?style=for-the-badge&cacheSeconds=4300&logo=rust&labelColor=192330"/></a>
+  <a href="https://crates.io/crates/hexr" target="_blank" rel="noopener noreferrer"><img alt="" src="https://img.shields.io/crates/d/:crate?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDE2IDE2Ij48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxLjIiPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTEuNSA3TDggMTAuNUwxNC41IDdtLTEwLTIuNWwzLjUwMyAyTDE0LjQ5OCAzTTQuNSA1LjV2N20zLjUtNlYxNCIvPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTguMDAzIDNMMTEuNSA0LjV2OCIvPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJzcXVhcmUiIGQ9Ik0xLjUgNi45ODRWMTFsNi41MDMgMy41TDE0LjUgMTFWM0wxMSAxLjVsLTYuNSAzdjF6Ii8+PC9nPjwvc3ZnPg==&label=Downloads&"/></a>
 </p>
 
-<p align="center">Minimal terminal hex editor written in Rust</p>
+<h2 align="center">Minimal terminal hex editor written in Rust</h2>
 
-<div style="text-align: center;">
-  <img src="assets/preview.png" alt="hexr preview" width="1000px">
-</div>
+<p align="center">
+  <img src="assets/preview.png" alt="hexr preview" width="800px">
+</p>
 
 ---
 

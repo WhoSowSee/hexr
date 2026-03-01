@@ -16,7 +16,7 @@
 <p align="center">Минималистичный hex-редактор для терминала на Rust</p>
 
 <div style="text-align: center;">
-  <img src="assets/preview.png" alt="превью hexr" width="1000px">
+  <img src="assets/preview.png" alt="превью hexr" width="800px">
 </div>
 
 ---
