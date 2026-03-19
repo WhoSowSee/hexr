@@ -55,6 +55,40 @@
         }
 
         #[test]
+        fn vim_mode_x_at_insert_eof_keeps_insert_mode_and_allows_append() {
+            let mut input = InputState::with_key_bindings(KeyBindings::Vim);
+            input.mode_ascii = true;
+            input.mode_insert = true;
+
+            let mut blob = Blob::default();
+            blob.insert(0, b"AB", false);
+            input.cur = blob.len();
+
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 1;
+            view.cols = 16;
+            view.dirty = vec![0];
+            let mut quit = false;
+
+            input
+                .handle_vim_key(&mut blob, &mut view, &mut quit, Key::Char('x'))
+                .expect("vim handler should succeed");
+
+            assert!(input.mode_insert);
+            assert_eq!(input.cur, 2);
+            assert_eq!(blob.lookup(0), b"AB");
+
+            let mut keys = [Some(Key::Char('Z'))].into_iter();
+            let mut read_key = || Ok(keys.next().expect("one key expected"));
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("ascii input should succeed");
+
+            assert_eq!(blob.lookup(0), b"ABZ");
+            assert_eq!(input.cur, 3);
+        }
+
+        #[test]
         fn vim_mode_ctrl_w_and_ctrl_e_scroll_pages() {
             let mut input = InputState::default();
             let mut blob = Blob::default();

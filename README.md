@@ -105,12 +105,17 @@ hexr --theme nord --keymap vim --view pretty sample.bin
 
 - `Arrow keys`: move cursor
 - `Esc`: abort selection / reset soft input state
+- `Backspace`: delete previous byte or selection
+- `Delete`: delete current byte or selection
 - `:`: enter command
 - `/`: search
 - `n` `N`: jump to next/previous match
 - `[` `]`: increase/decrease number of columns
 - `Ctrl+G`: show file name and current position
 - `Ctrl+L`: redraw screen
+
+> [!NOTE]
+> A new empty buffer switches to insert mode on the first typed byte. Existing files open in replace mode; to append at EOF, switch to insert mode first (`Ctrl+N` in standard, `i` in vim).
 
 ### 🧰 Standard keymap
 

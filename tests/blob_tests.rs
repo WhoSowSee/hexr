@@ -48,5 +48,17 @@ mod blob {
             assert_eq!(pasted, 4);
             assert_eq!(blob.data, vec![1, 2, 9]);
         }
+
+        #[test]
+        fn unnamed_empty_buffer_is_saved_after_roundtrip_edits() {
+            let mut blob = Blob::default();
+
+            blob.insert(0, b"A", true);
+            assert!(!blob.is_saved());
+
+            blob.delete(0, 1, true);
+            assert!(blob.is_saved());
+        }
+
     }
 }

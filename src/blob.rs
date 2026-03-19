@@ -38,6 +38,7 @@ pub struct Blob {
     pub alloc: BlobAlloc,
     data: Vec<u8>,
     pub filename: Option<String>,
+    started_empty_unnamed: bool,
     dirty_pages: Option<Vec<u8>>,
     undo: Vec<Change>,
     redo: Vec<Change>,
@@ -51,6 +52,7 @@ impl Default for Blob {
             alloc: BlobAlloc::Malloc,
             data: Vec::new(),
             filename: None,
+            started_empty_unnamed: true,
             dirty_pages: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -74,7 +76,11 @@ impl Blob {
     }
 
     pub fn is_saved(&self) -> bool {
-        self.saved_dist == 0
+        self.saved_dist == 0 || self.matches_pristine_empty_unnamed_state()
+    }
+
+    fn matches_pristine_empty_unnamed_state(&self) -> bool {
+        self.started_empty_unnamed && self.filename.is_none() && self.data.is_empty()
     }
 
     fn ensure_range(&self, pos: usize, len: usize) {
@@ -231,6 +237,7 @@ impl Blob {
     pub fn load(&mut self, filename: Option<&str>) -> io::Result<()> {
         self.alloc = BlobAlloc::Malloc;
         self.data.clear();
+        self.started_empty_unnamed = filename.is_none();
         self.dirty_pages = None;
         self.undo.clear();
         self.redo.clear();
@@ -293,6 +300,7 @@ impl Blob {
         self.alloc = BlobAlloc::Malloc;
         self.data.clear();
         self.filename = None;
+        self.started_empty_unnamed = false;
         self.dirty_pages = None;
         self.undo.clear();
         self.redo.clear();
@@ -306,6 +314,7 @@ impl Blob {
     pub fn save(&mut self, filename: Option<&str>) -> Result<(), BlobSaveError> {
         if let Some(name) = filename {
             self.filename = Some(name.to_string());
+            self.started_empty_unnamed = false;
         }
 
         let Some(path) = self.filename.clone() else {

@@ -307,6 +307,159 @@
         }
 
         #[test]
+        fn standard_mode_ctrl_d_at_insert_eof_keeps_insert_mode_and_allows_append() {
+            let mut input = InputState::default();
+            input.mode_ascii = true;
+            input.mode_insert = true;
+
+            let mut blob = Blob::default();
+            blob.insert(0, b"AB", false);
+            input.cur = blob.len();
+
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 1;
+            view.cols = 16;
+            view.dirty = vec![0];
+            let mut quit = false;
+
+            input
+                .handle_standard_key(&mut blob, &mut view, &mut quit, Key::Ctrl('d'))
+                .expect("standard handler should succeed");
+
+            assert!(input.mode_insert);
+            assert_eq!(input.cur, 2);
+            assert_eq!(blob.lookup(0), b"AB");
+
+            let mut keys = [Some(Key::Char('C'))].into_iter();
+            let mut read_key = || Ok(keys.next().expect("one key expected"));
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("ascii input should succeed");
+
+            assert_eq!(blob.lookup(0), b"ABC");
+            assert_eq!(input.cur, 3);
+        }
+
+        #[test]
+        fn standard_mode_delete_and_backspace_keys_work_while_editing() {
+            let mut input = InputState::default();
+            input.mode_ascii = true;
+            input.mode_insert = true;
+
+            let mut blob = Blob::default();
+            blob.insert(0, b"AB", false);
+            input.cur = blob.len();
+
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 1;
+            view.cols = 16;
+            view.dirty = vec![0];
+            let mut quit = false;
+
+            let mut keys = [Some(Key::Delete), Some(Key::Char('C'))].into_iter();
+            let mut read_key = || Ok(keys.next().expect("two keys expected"));
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("delete key should be handled");
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("ascii input should succeed");
+
+            assert_eq!(blob.lookup(0), b"ABC");
+            assert_eq!(input.cur, 3);
+            assert!(input.mode_insert);
+
+            let mut keys = [Some(Key::Backspace), Some(Key::Char('D'))].into_iter();
+            let mut read_key = || Ok(keys.next().expect("two keys expected"));
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("backspace should be handled");
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("ascii input should succeed");
+
+            assert_eq!(blob.lookup(0), b"ABD");
+            assert_eq!(input.cur, 3);
+            assert!(input.mode_insert);
+        }
+
+        #[test]
+        fn deleting_all_bytes_resets_insert_mode_for_empty_unnamed_buffer() {
+            let mut input = InputState::default();
+            input.mode_insert = true;
+
+            let mut blob = Blob::default();
+            blob.insert(0, b"AB", false);
+
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 1;
+            view.cols = 16;
+            view.dirty = vec![0];
+
+            input.do_select_all(&mut view, &blob);
+            assert_eq!(input.mode, Mode::Select);
+
+            let deleted = input.do_delete(&mut view, &mut blob, true);
+
+            assert!(deleted);
+            assert!(blob.is_empty());
+            assert_eq!(input.mode, Mode::Input);
+            assert!(!input.mode_insert);
+            assert_eq!(input.cur, 0);
+        }
+
+        #[test]
+        fn undo_back_to_empty_resets_insert_mode() {
+            let mut input = InputState::default();
+            input.mode_insert = true;
+
+            let mut blob = Blob::default();
+            blob.insert(0, b"A", true);
+
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 1;
+            view.cols = 16;
+            view.dirty = vec![0];
+
+            input.do_undo(&mut view, &mut blob);
+
+            assert!(blob.is_empty());
+            assert!(!input.mode_insert);
+            assert_eq!(input.cur, 0);
+        }
+
+        #[test]
+        fn escape_clears_selection_but_preserves_insert_and_ascii_modes() {
+            let mut input = InputState::default();
+            input.mode_insert = true;
+            input.mode_ascii = true;
+            input.low_nibble = true;
+
+            let mut blob = Blob::default();
+            blob.insert(0, b"AB", false);
+
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 1;
+            view.cols = 16;
+            view.dirty = vec![0];
+            let mut quit = false;
+
+            input.do_select_all(&mut view, &blob);
+            assert_eq!(input.mode, Mode::Select);
+
+            let mut keys = [Some(Key::Esc)].into_iter();
+            let mut read_key = || Ok(keys.next().expect("one key expected"));
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("escape should be handled");
+
+            assert_eq!(input.mode, Mode::Input);
+            assert!(input.mode_insert);
+            assert!(input.mode_ascii);
+            assert!(!input.low_nibble);
+        }
+
+        #[test]
         fn standard_mode_ctrl_y_redoes_change() {
             let mut input = InputState::default();
             let mut blob = Blob::default();

@@ -314,6 +314,11 @@ impl InputState {
             return Ok(InputOutcome::Continue);
         }
 
+        if matches!(k, Key::Backspace | Key::Delete) {
+            self.do_delete(view, blob, matches!(k, Key::Backspace));
+            return Ok(InputOutcome::Continue);
+        }
+
         match self.key_bindings {
             KeyBindings::Standard => self.handle_standard_key(blob, view, quit, k),
             KeyBindings::Vim => Ok(InputOutcome::Continue),

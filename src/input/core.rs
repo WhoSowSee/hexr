@@ -96,8 +96,7 @@ impl InputState {
         if self.mode == Mode::Select {
             self.toggle_mode_select(view, blob);
         }
-        self.mode_insert = false;
-        self.mode_ascii = false;
+        self.reset_soft();
         self.cur_adjust(view, blob);
         view.dirty_at(self.cur);
     }
@@ -120,6 +119,15 @@ impl InputState {
             return;
         }
         self.mode_ascii = !self.mode_ascii;
+        view.dirty_at(self.cur);
+    }
+
+    fn reset_insert_mode_if_buffer_emptied(&mut self, view: &mut View, blob: &Blob) {
+        if !blob.is_empty() || !self.mode_insert {
+            return;
+        }
+        self.reset_soft();
+        self.mode_insert = false;
         view.dirty_at(self.cur);
     }
 
@@ -166,20 +174,16 @@ impl InputState {
             return false;
         }
 
-        if back {
+        if back && self.mode != Mode::Select {
             if self.cur == 0 {
                 return false;
             }
             self.cur_move_rel(view, blob, CurMoveDirection::Left, 1, 1);
-            if !self.mode_insert {
-                return true;
-            }
         }
 
         match self.mode {
             Mode::Input => {
                 if self.cur >= blob.len() {
-                    self.toggle_mode_insert(view, blob);
                     return false;
                 }
                 self.mode = Mode::Select;
@@ -199,6 +203,7 @@ impl InputState {
         blob.delete(self.cur, self.sel - self.cur + 1, true);
         view.recompute(false, blob, self);
         self.cur_adjust(view, blob);
+        self.reset_insert_mode_if_buffer_emptied(view, blob);
         view.dirty_from(self.cur);
         view.adjust(blob, self);
         true
@@ -298,6 +303,7 @@ impl InputState {
             self.cur = pos;
             view.recompute(false, blob, self);
             self.cur_adjust(view, blob);
+            self.reset_insert_mode_if_buffer_emptied(view, blob);
             view.adjust(blob, self);
             view.dirty_from(0);
         }
@@ -311,6 +317,7 @@ impl InputState {
             self.cur = pos;
             view.recompute(false, blob, self);
             self.cur_adjust(view, blob);
+            self.reset_insert_mode_if_buffer_emptied(view, blob);
             view.adjust(blob, self);
             view.dirty_from(0);
         }
@@ -323,7 +330,7 @@ impl InputState {
         } else {
             ""
         };
-        let saved = if blob.saved_dist != 0 {
+        let saved = if !blob.is_saved() {
             "[modified]"
         } else {
             "[saved]"

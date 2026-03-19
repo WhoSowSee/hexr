@@ -84,11 +84,7 @@ impl Drop for TerminalGuard<'_> {
 }
 
 fn version() {
-    println!(
-        "{} {}",
-        env!("CARGO_PKG_NAME"),
-        env!("CARGO_PKG_VERSION")
-    );
+    println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
 }
 
 fn help(st: i32) -> ! {
@@ -123,6 +119,8 @@ fn help(st: i32) -> ! {
     println!();
     println!(" arrow keys       move cursor");
     println!(" escape           abort selection / reset soft input state");
+    println!(" backspace        delete previous byte or selection");
+    println!(" delete           delete current byte or selection");
     println!(" :                enter command");
     println!(" /                search");
     println!(" n N              jump to next/previous match");
