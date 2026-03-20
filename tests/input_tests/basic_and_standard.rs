@@ -427,9 +427,11 @@
 
         #[test]
         fn standard_mode_ctrl_d_at_insert_eof_keeps_insert_mode_and_allows_append() {
-            let mut input = InputState::default();
-            input.mode_ascii = true;
-            input.mode_insert = true;
+            let mut input = InputState {
+                mode_ascii: true,
+                mode_insert: true,
+                ..InputState::default()
+            };
 
             let mut blob = Blob::default();
             blob.insert(0, b"AB", false);
@@ -461,9 +463,11 @@
 
         #[test]
         fn standard_mode_delete_and_backspace_keys_work_while_editing() {
-            let mut input = InputState::default();
-            input.mode_ascii = true;
-            input.mode_insert = true;
+            let mut input = InputState {
+                mode_ascii: true,
+                mode_insert: true,
+                ..InputState::default()
+            };
 
             let mut blob = Blob::default();
             blob.insert(0, b"AB", false);
@@ -504,8 +508,10 @@
 
         #[test]
         fn deleting_all_bytes_resets_insert_mode_for_empty_unnamed_buffer() {
-            let mut input = InputState::default();
-            input.mode_insert = true;
+            let mut input = InputState {
+                mode_insert: true,
+                ..InputState::default()
+            };
 
             let mut blob = Blob::default();
             blob.insert(0, b"AB", false);
@@ -529,8 +535,10 @@
 
         #[test]
         fn undo_back_to_empty_resets_insert_mode() {
-            let mut input = InputState::default();
-            input.mode_insert = true;
+            let mut input = InputState {
+                mode_insert: true,
+                ..InputState::default()
+            };
 
             let mut blob = Blob::default();
             blob.insert(0, b"A", true);
@@ -549,10 +557,12 @@
 
         #[test]
         fn escape_clears_selection_but_preserves_insert_and_ascii_modes() {
-            let mut input = InputState::default();
-            input.mode_insert = true;
-            input.mode_ascii = true;
-            input.low_nibble = true;
+            let mut input = InputState {
+                mode_insert: true,
+                mode_ascii: true,
+                low_nibble: true,
+                ..InputState::default()
+            };
 
             let mut blob = Blob::default();
             blob.insert(0, b"AB", false);
