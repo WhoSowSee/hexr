@@ -2,6 +2,7 @@ mod ansi;
 mod blob;
 mod common;
 mod input;
+mod shortcuts;
 mod term;
 mod theme;
 mod view;
@@ -14,6 +15,10 @@ use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 
 use crate::blob::Blob;
 use crate::input::{InputOutcome, InputState, Key, KeyBindings};
+use crate::shortcuts::{
+    HELP_SHARED_TITLE, HELP_STANDARD_TITLE, HELP_VIM_TITLE, SHARED_SHORTCUTS, STANDARD_SHORTCUTS,
+    ShortcutEntry, VIM_SHORTCUTS,
+};
 use crate::term::TermState;
 use crate::theme::Theme;
 use crate::view::{View, ViewStyle};
@@ -87,6 +92,15 @@ fn version() {
     println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
 }
 
+fn print_shortcut_section(y: &str, n: &str, title: &str, entries: &[ShortcutEntry]) {
+    println!("    {y}{title}{n}");
+    println!();
+    for entry in entries {
+        println!(" {:<16} {}", entry.keys, entry.description);
+    }
+    println!();
+}
+
 fn help(st: i32) -> ! {
     let tty = io::stdout().is_terminal();
     let y = if tty { ansi::COLOR_YELLOW } else { "" };
@@ -115,56 +129,9 @@ fn help(st: i32) -> ! {
     println!("                  default keymap: standard");
     println!("                  default view: pretty");
     println!();
-    println!("    {y}shared keys (standard & vim){n}");
-    println!();
-    println!(" arrow keys       move cursor");
-    println!(" escape           abort selection / reset soft input state");
-    println!(" backspace        delete previous byte or selection");
-    println!(" delete           delete current byte or selection");
-    println!(" :                enter command");
-    println!(" /                search");
-    println!(" n N              jump to next/previous match");
-    println!(" [ ]              increase/decrease number of columns");
-    println!(" ctrl+g           show file name and current position");
-    println!(" ctrl+l           redraw screen");
-    println!();
-    println!("    {y}standard keymap (default){n}");
-    println!();
-    println!(" tab              switch between hex and ascii input");
-    println!(" ctrl+q           quit");
-    println!(" ctrl+w ctrl+e    jump to start/end of screen/file");
-    println!(" ctrl+k ctrl+j    scroll up/down one page");
-    println!(" ctrl+d           delete current byte or selection");
-    println!(" ctrl+n           switch between replace and insert modes");
-    println!(" ctrl+s           save");
-    println!(" ctrl+f           search");
-    println!(" ctrl+z ctrl+y    undo/redo");
-    println!(" ctrl+c/x/v       copy/cut/paste");
-    println!(" ctrl+p           paste and move cursor");
-    println!(" ctrl+t           start/stop selection");
-    println!(" ctrl+a           select all");
-    println!(" ctrl+o           suspend editor; use \"fg\" to continue");
-    println!(" + -              increment/decrement current byte");
-    println!();
-    println!("    {y}vim keymap (--keymap vim){n}");
-    println!();
-    println!(" t                switch between hex and ascii input");
-    println!(" q                quit");
-    println!(" h j k l          move cursor");
-    println!(" i                switch between replace and insert modes");
-    println!(" u r              undo/redo");
-    println!(" v                start a selection");
-    println!(" x                delete current byte or selection");
-    println!(" s                substitute current byte or selection");
-    println!(" y                copy current byte or selection to clipboard");
-    println!(" p                paste");
-    println!(" P                paste and move cursor");
-    println!(" ctrl+w ctrl+e    scroll up/down one page");
-    println!(" g G              jump to start/end of screen or file");
-    println!(" ^ $              jump to start/end of current line");
-    println!(" ctrl+z           suspend editor; use \"fg\" to continue");
-    println!(" ctrl+a ctrl+d    increment/decrement current byte");
-    println!();
+    print_shortcut_section(y, n, HELP_SHARED_TITLE, SHARED_SHORTCUTS);
+    print_shortcut_section(y, n, HELP_STANDARD_TITLE, STANDARD_SHORTCUTS);
+    print_shortcut_section(y, n, HELP_VIM_TITLE, VIM_SHORTCUTS);
     println!("    {y}commands{n}");
     println!();
     println!(" (offset)         jump to offset (supports hex/dec/oct)");

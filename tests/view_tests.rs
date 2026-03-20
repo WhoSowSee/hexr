@@ -8,6 +8,8 @@ mod blob;
 mod common;
 #[path = "../src/input.rs"]
 mod input;
+#[path = "../src/shortcuts.rs"]
+mod shortcuts;
 #[path = "../src/theme.rs"]
 mod theme;
 
@@ -247,6 +249,125 @@ mod view {
             assert!(line.starts_with("0010: "));
             assert!(line.contains("|    |"));
             assert!(!line.contains('\n'));
+        }
+
+        #[test]
+        fn shortcuts_popup_lines_follow_standard_input_mode() {
+            let view = View::new(true, Theme::terminal());
+            let input = InputState::default();
+
+            let lines = view.shortcut_popup_lines(&input);
+            let joined = lines.join("\n");
+
+            assert_eq!(
+                lines.first().map(String::as_str),
+                Some("standard | input | replace | hex")
+            );
+            assert!(joined.contains("arrow keys"));
+            assert!(joined.contains("backspace"));
+            assert!(joined.contains("delete"));
+            assert!(joined.contains("standard | input | replace | hex"));
+            assert!(joined.contains("ctrl+q"));
+            assert!(joined.contains("ctrl+f"));
+            assert!(joined.contains("toggle shortcuts popup"));
+            assert!(!joined.contains("Common:"));
+            assert!(!joined.contains("Standard:"));
+            assert!(!joined.contains("Current Mode:"));
+            assert!(!joined.contains("h j k l"));
+
+            let arrow_pos = joined.find("arrow keys").expect("shared arrow keys");
+            let escape_pos = joined.find("escape").expect("shared escape");
+            let ctrl_q_pos = joined.find("ctrl+q").expect("standard quit");
+            let ctrl_f_pos = joined.find("ctrl+f").expect("standard search");
+            assert!(arrow_pos < escape_pos);
+            assert!(escape_pos < ctrl_q_pos);
+            assert!(ctrl_q_pos < ctrl_f_pos);
+        }
+
+        #[test]
+        fn shortcuts_popup_lines_follow_vim_select_mode() {
+            let view = View::with_style(true, Theme::terminal(), ViewStyle::Simple);
+            let input = InputState {
+                key_bindings: KeyBindings::Vim,
+                mode: Mode::Select,
+                ..InputState::default()
+            };
+
+            let lines = view.shortcut_popup_lines(&input);
+            let joined = lines.join("\n");
+
+            assert!(joined.contains("vim | select"));
+            assert!(joined.contains("h j k l"));
+            assert!(!joined.contains("ctrl+q"));
+            assert!(!joined.contains("Vim:"));
+            assert!(!joined.contains("Current Mode:"));
+        }
+
+        #[test]
+        fn popup_top_border_centers_shortcuts_title() {
+            let view = View::new(true, Theme::terminal());
+
+            assert_eq!(
+                view.popup_top_border("Shortcuts", 20),
+                "╭──── Shortcuts ─────╮"
+            );
+        }
+
+        #[test]
+        fn popup_content_line_keeps_one_space_padding_from_borders() {
+            let view = View::new(true, Theme::terminal());
+
+            assert_eq!(
+                view.popup_content_line("ctrl+q  quit", 18, false),
+                "│ ctrl+q  quit       │"
+            );
+            assert_eq!(
+                view.popup_content_line("standard | input | replace | hex", 36, true),
+                "│   standard | input | replace | hex   │"
+            );
+        }
+
+        #[test]
+        fn shortcuts_popup_visible_lines_scroll_instead_of_truncating() {
+            let input = InputState::default();
+            let mut view = View::new(true, Theme::terminal());
+            view.height = 10;
+
+            let first_page = view.shortcut_popup_visible_lines(&input);
+            assert!(!first_page.iter().any(|(_, line)| line == "..."));
+            assert_eq!(
+                first_page.first().map(|(_, line)| line.as_str()),
+                Some("standard | input | replace | hex")
+            );
+
+            assert!(view.scroll_shortcuts_by(&input, 1));
+            let second_page = view.shortcut_popup_visible_lines(&input);
+            assert_ne!(first_page, second_page);
+            assert!(!second_page.iter().any(|(_, line)| line == "..."));
+            assert_eq!(second_page.first().map(|(idx, _)| *idx), Some(1));
+
+            assert!(view.scroll_shortcuts_to_bottom(&input));
+            let lines = view.shortcut_popup_visible_lines(&input);
+            let joined = lines
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect::<Vec<_>>()
+                .join("\n");
+
+            assert!(joined.contains("increment/decrement current byte"));
+        }
+
+        #[test]
+        fn shortcuts_popup_width_stays_stable_while_scrolling() {
+            let input = InputState::default();
+            let mut view = View::new(true, Theme::terminal());
+            view.height = 10;
+
+            let initial_width = view.shortcut_popup_inner_width(&input, 120);
+            assert!(view.scroll_shortcuts_by(&input, 4));
+            let scrolled_width = view.shortcut_popup_inner_width(&input, 120);
+
+            assert_eq!(initial_width, scrolled_width);
         }
     }
 }

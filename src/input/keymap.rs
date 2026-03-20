@@ -1,4 +1,65 @@
 impl InputState {
+    fn clear_status_if_needed(view: &mut View) {
+        if view.has_status_line() {
+            view.clear_status_line();
+            view.dirty_from(0);
+        }
+    }
+
+    fn handle_shortcuts_overlay_key(&self, view: &mut View, key: Key) -> bool {
+        match key {
+            Key::Up => {
+                let _ = view.scroll_shortcuts_by(self, -1);
+                true
+            }
+            Key::Down => {
+                let _ = view.scroll_shortcuts_by(self, 1);
+                true
+            }
+            Key::PgUp => {
+                let _ = view.scroll_shortcuts_page(self, -1);
+                true
+            }
+            Key::PgDown => {
+                let _ = view.scroll_shortcuts_page(self, 1);
+                true
+            }
+            Key::Home => {
+                let _ = view.scroll_shortcuts_to_top();
+                true
+            }
+            Key::End => {
+                let _ = view.scroll_shortcuts_to_bottom(self);
+                true
+            }
+            Key::Char('k') if self.key_bindings == KeyBindings::Vim => {
+                let _ = view.scroll_shortcuts_by(self, -1);
+                true
+            }
+            Key::Char('j') if self.key_bindings == KeyBindings::Vim => {
+                let _ = view.scroll_shortcuts_by(self, 1);
+                true
+            }
+            Key::Ctrl('w') if self.key_bindings == KeyBindings::Vim => {
+                let _ = view.scroll_shortcuts_page(self, -1);
+                true
+            }
+            Key::Ctrl('e') if self.key_bindings == KeyBindings::Vim => {
+                let _ = view.scroll_shortcuts_page(self, 1);
+                true
+            }
+            Key::Char('g') if self.key_bindings == KeyBindings::Vim => {
+                let _ = view.scroll_shortcuts_to_top();
+                true
+            }
+            Key::Char('G') if self.key_bindings == KeyBindings::Vim => {
+                let _ = view.scroll_shortcuts_to_bottom(self);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn handle_standard_key(
         &mut self,
         blob: &mut Blob,
@@ -223,10 +284,26 @@ impl InputState {
             return Ok(InputOutcome::Continue);
         };
 
-        if view.has_status_line() {
-            view.clear_status_line();
+        if matches!(k, Key::Char('~')) {
+            Self::clear_status_if_needed(view);
+            view.toggle_shortcuts();
             view.dirty_from(0);
+            return Ok(InputOutcome::Continue);
         }
+
+        if view.has_shortcuts_overlay() {
+            if self.handle_shortcuts_overlay_key(view, k) {
+                return Ok(InputOutcome::Continue);
+            }
+
+            view.hide_shortcuts();
+            view.dirty_from(0);
+            if matches!(k, Key::Esc) {
+                return Ok(InputOutcome::Continue);
+            }
+        }
+
+        Self::clear_status_if_needed(view);
 
         if self.key_bindings == KeyBindings::Vim
             && let Some(outcome) = self.handle_vim_key(blob, view, quit, k)?

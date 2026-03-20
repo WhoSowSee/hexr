@@ -254,6 +254,125 @@
         }
 
         #[test]
+        fn tilde_toggles_shortcuts_overlay_in_standard_mode() {
+            let mut input = InputState::default();
+            let mut blob = Blob::default();
+            blob.insert(0, &[0xAA], false);
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 2;
+            view.cols = 16;
+            view.height = 6;
+            view.dirty = vec![0; 2];
+            let mut quit = false;
+
+            let mut keys = [Some(Key::Char('~')), Some(Key::Char('~'))].into_iter();
+            let mut read_key = || Ok(keys.next().expect("two keys expected"));
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("first tilde should open shortcuts");
+            assert!(view.has_shortcuts_overlay());
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("second tilde should close shortcuts");
+            assert!(!view.has_shortcuts_overlay());
+            assert_eq!(blob.lookup(0), &[0xAA]);
+        }
+
+        #[test]
+        fn escape_closes_shortcuts_overlay_without_changing_selection() {
+            let mut input = InputState::default();
+            let mut blob = Blob::default();
+            blob.insert(0, b"AB", false);
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 2;
+            view.cols = 16;
+            view.height = 6;
+            view.dirty = vec![0; 2];
+            let mut quit = false;
+
+            input.do_select_all(&mut view, &blob);
+            assert_eq!(input.mode, Mode::Select);
+
+            let mut keys = [Some(Key::Char('~')), Some(Key::Esc)].into_iter();
+            let mut read_key = || Ok(keys.next().expect("two keys expected"));
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("tilde should open shortcuts");
+            assert!(view.has_shortcuts_overlay());
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("escape should close shortcuts");
+            assert!(!view.has_shortcuts_overlay());
+            assert_eq!(input.mode, Mode::Select);
+        }
+
+        #[test]
+        fn standard_shortcuts_overlay_scrolls_with_arrow_keys() {
+            let mut input = InputState::default();
+            let mut blob = Blob::default();
+            blob.insert(0, &[0xAA], false);
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 2;
+            view.cols = 16;
+            view.height = 10;
+            view.dirty = vec![0; 2];
+            let mut quit = false;
+
+            let mut keys = [Some(Key::Char('~')), Some(Key::Down)].into_iter();
+            let mut read_key = || Ok(keys.next().expect("two keys expected"));
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("tilde should open shortcuts");
+            assert!(view.has_shortcuts_overlay());
+            assert_eq!(view.shortcuts_scroll_offset(), 0);
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("down should scroll shortcuts");
+            assert!(view.has_shortcuts_overlay());
+            assert!(view.shortcuts_scroll_offset() > 0);
+            assert_eq!(input.cur, 0);
+        }
+
+        #[test]
+        fn shortcuts_scroll_keys_do_not_close_overlay_at_scroll_limits() {
+            let mut input = InputState::default();
+            let mut blob = Blob::default();
+            blob.insert(0, &[0xAA], false);
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 2;
+            view.cols = 16;
+            view.height = 10;
+            view.dirty = vec![0; 2];
+            let mut quit = false;
+
+            let mut keys = [Some(Key::Char('~')), Some(Key::End), Some(Key::Down)].into_iter();
+            let mut read_key = || Ok(keys.next().expect("three keys expected"));
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("tilde should open shortcuts");
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("end should jump to bottom of shortcuts");
+
+            let bottom = view.shortcuts_scroll_offset();
+            assert!(bottom > 0);
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("down at bottom should be ignored by shortcuts overlay");
+            assert!(view.has_shortcuts_overlay());
+            assert_eq!(view.shortcuts_scroll_offset(), bottom);
+            assert_eq!(input.cur, 0);
+        }
+
+        #[test]
         fn standard_mode_ctrl_w_jumps_not_save_quit() {
             let mut input = InputState::default();
             let mut blob = Blob::default();

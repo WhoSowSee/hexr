@@ -48,3 +48,11 @@ fn help_mentions_x_command_alias() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("x [filename]     save and quit"));
 }
+
+#[test]
+fn help_mentions_shortcuts_popup_toggle() {
+    let out = run_hexr(&["--help"]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("~                toggle shortcuts popup"));
+}

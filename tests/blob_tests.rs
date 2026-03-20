@@ -59,6 +59,5 @@ mod blob {
             blob.delete(0, 1, true);
             assert!(blob.is_saved());
         }
-
     }
 }

@@ -112,6 +112,62 @@
         }
 
         #[test]
+        fn vim_shortcuts_overlay_scrolls_with_vim_keys() {
+            let mut input = InputState::with_key_bindings(KeyBindings::Vim);
+            let mut blob = Blob::default();
+            blob.insert(0, &[0x01, 0x02], false);
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 2;
+            view.cols = 1;
+            view.height = 10;
+            view.dirty = vec![0; 2];
+            let mut quit = false;
+
+            let mut keys = [Some(Key::Char('~')), Some(Key::Char('j'))].into_iter();
+            let mut read_key = || Ok(keys.next().expect("two keys expected"));
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("tilde should open shortcuts");
+            assert!(view.has_shortcuts_overlay());
+            assert_eq!(view.shortcuts_scroll_offset(), 0);
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("j should scroll shortcuts");
+            assert!(view.has_shortcuts_overlay());
+            assert!(view.shortcuts_scroll_offset() > 0);
+            assert_eq!(input.cur, 0);
+        }
+
+        #[test]
+        fn vim_mode_action_key_closes_shortcuts_overlay_and_still_runs() {
+            let mut input = InputState::with_key_bindings(KeyBindings::Vim);
+            let mut blob = Blob::default();
+            blob.insert(0, &[0x01, 0x02], false);
+            let mut view = View::new(false, Theme::terminal());
+            view.rows = 2;
+            view.cols = 1;
+            view.height = 6;
+            view.dirty = vec![0; 2];
+            let mut quit = false;
+
+            let mut keys = [Some(Key::Char('~')), Some(Key::Char('l'))].into_iter();
+            let mut read_key = || Ok(keys.next().expect("two keys expected"));
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("tilde should open shortcuts");
+            assert!(view.has_shortcuts_overlay());
+
+            input
+                .get(&mut blob, &mut view, &mut quit, &mut read_key)
+                .expect("vim motion should close shortcuts and still execute");
+            assert!(!view.has_shortcuts_overlay());
+            assert_eq!(input.cur, 1);
+        }
+
+        #[test]
         fn vim_mode_colon_enters_command_mode_and_runs_q() {
             let mut input = InputState::with_key_bindings(KeyBindings::Vim);
             let mut blob = Blob::default();

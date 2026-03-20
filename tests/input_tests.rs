@@ -6,6 +6,8 @@ mod ansi;
 mod blob;
 #[path = "../src/common.rs"]
 mod common;
+#[path = "../src/shortcuts.rs"]
+mod shortcuts;
 #[path = "../src/theme.rs"]
 mod theme;
 #[path = "../src/view.rs"]
