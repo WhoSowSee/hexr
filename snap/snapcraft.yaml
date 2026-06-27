@@ -1,0 +1,23 @@
+name: hexr
+base: core22
+version: git
+summary: Minimal terminal hex editor written in Rust
+description: |
+  hexr is a terminal hex editor for interactive hex and ASCII editing.
+  The package includes the hexr binary and is ready to run in strict confinement Snap.
+grade: stable
+confinement: strict
+
+apps:
+  hexr:
+    command: bin/hexr
+    plugs:
+      - home
+
+parts:
+  hexr:
+    plugin: rust
+    source: .
+    build-packages:
+      - pkg-config
+      - libssl-dev
