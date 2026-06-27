@@ -1,13 +1,16 @@
 [package]
 name = "hexr"
-version = "1.2.0"
+version = "1.0.0"
 edition = "2024"
 authors = ["WhoSowSee"]
 description = "Minimal terminal hex editor"
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/WhoSowSee/hexr"
+homepage = "https://github.com/WhoSowSee/hexr"
 keywords = ["hex", "editor", "binary", "terminal", "cli"]
 categories = ["command-line-utilities", "development-tools"]
-rust-version = "1.88.0"
+rust-version = "1.95.0"
 
 [dependencies]
 crossterm = "0.29"
