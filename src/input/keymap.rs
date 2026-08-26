@@ -305,6 +305,13 @@ impl InputState {
 
         Self::clear_status_if_needed(view);
 
+        if self.key_bindings == KeyBindings::Standard
+            && matches!(k, Key::Char('q') | Key::Ctrl('q'))
+        {
+            self.do_quit_standard_confirm(view, blob, quit, read_key)?;
+            return Ok(InputOutcome::Continue);
+        }
+
         if self.key_bindings == KeyBindings::Vim
             && let Some(outcome) = self.handle_vim_key(blob, view, quit, k)?
         {
@@ -379,11 +386,6 @@ impl InputState {
                 view.adjust(blob, self);
                 return Ok(InputOutcome::Continue);
             }
-        }
-
-        if self.key_bindings == KeyBindings::Standard && matches!(k, Key::Ctrl('q')) {
-            self.do_quit_standard_confirm(view, blob, quit, read_key)?;
-            return Ok(InputOutcome::Continue);
         }
 
         if self.key_bindings == KeyBindings::Standard && matches!(k, Key::Ctrl('s')) {
