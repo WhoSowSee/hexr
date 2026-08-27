@@ -105,27 +105,25 @@ fn help(st: i32) -> ! {
     let n = if tty { ansi::COLOR_NORMAL } else { "" };
 
     println!();
-    println!("      {g}hexr: a minimalistic terminal hex editor{n}");
-    println!("      ----------------------------------------");
+    println!(" {g}hexr: a minimalistic terminal hex editor{n}");
+    println!(" ----------------------------------------");
     println!();
-    println!("      {y}invocation:{n} hexr");
-    println!("      {y}invocation:{n} hexr [filename]");
-    println!("      {y}invocation:{n} [command] | hexr");
+    println!(" {y}invocation:{n} hexr");
+    println!(" {y}invocation:{n} hexr [filename]");
+    println!(" {y}invocation:{n} [command] | hexr");
     println!();
-    println!("      {y}options:{n}");
-    println!("                  -h --help");
-    println!("                  -v --version");
-    println!("                  -t --theme <name>");
-    println!("                  -k --keymap <standard|vim>");
-    println!("                  -w --view <pretty|simple>");
+    println!(" {y}options:{n}");
     println!();
-    println!(
-        "                  themes: {}",
-        Theme::available_names().join(", ")
-    );
-    println!("                  default theme: terminal color scheme");
-    println!("                  default keymap: standard");
-    println!("                  default view: pretty");
+    println!(" -h --help");
+    println!(" -v --version");
+    println!(" -t --theme <name>");
+    println!(" -k --keymap <standard|vim>");
+    println!(" -w --view <pretty|simple>");
+    println!();
+    println!(" themes: {}", Theme::available_names().join(", "));
+    println!(" default theme: terminal color scheme");
+    println!(" default keymap: standard");
+    println!(" default view: pretty");
     println!();
     print_shortcut_section(y, n, HELP_SHARED_TITLE, SHARED_SHORTCUTS);
     print_shortcut_section(y, n, HELP_STANDARD_TITLE, STANDARD_SHORTCUTS);
