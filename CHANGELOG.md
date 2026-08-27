@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.4.0] - 2026-08-27
+
+### Features
+
+- Added: `q` shortcut for quitting in the standard keymap
+
+### Bug Fixes
+
+- Fixed: help output indentation and spacing in the options section
+
+### Refactoring
+
+- Refactored: core modules to remove dead code and split oversized files
+
+### Packaging
+
+- Added: Nix flake outputs for building, running, installing, and development
+- Migrated: Snap package from `core22` to `core24` with native AMD64 and ARM64 builds
+- Updated: GitHub Actions and release validation
+
+### Maintenance
+
+- Updated: crate version to `1.4.0`
+- Updated: compatible locked Rust dependencies
+- Reduced: enabled `crossterm` features to the required event and Windows support
+
+### Documentation
+
+- Added: Nix installation instructions to the English and Russian READMEs
+
 ## [1.3.0] - 2026-06-27
 
 ### Maintenance
