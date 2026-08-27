@@ -13,24 +13,53 @@ permissions:
   contents: write
 
 jobs:
+  package:
+    name: Verify crates.io package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Verify publishable package
+        run: cargo publish --dry-run --locked
+
   linux:
     name: Linux target ${{ matrix.target }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - aarch64-unknown-linux-gnu
-          - aarch64-unknown-linux-musl
-          - x86_64-unknown-linux-gnu
-          - x86_64-unknown-linux-musl
-          - i686-unknown-linux-gnu
-          - riscv64gc-unknown-linux-gnu
-          - sparc64-unknown-linux-gnu
+        include:
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            builder: cargo
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-latest
+            builder: cross
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+            builder: cargo
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+            builder: cross
+          - target: i686-unknown-linux-gnu
+            runner: ubuntu-latest
+            builder: cross
+          - target: riscv64gc-unknown-linux-gnu
+            runner: ubuntu-latest
+            builder: cross
+          - target: sparc64-unknown-linux-gnu
+            runner: ubuntu-latest
+            builder: cross
 
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -40,37 +69,56 @@ jobs:
       - name: Cache cargo build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          cache-targets: false
-          save-if: ${{ matrix.target == 'x86_64-unknown-linux-gnu' }}
-
-      - name: Clean target before cross build
-        run: rm -rf target
+          key: ${{ matrix.target }}
 
       - name: Install cross
-        run: cargo install cross --git https://github.com/cross-rs/cross --locked
+        if: matrix.builder == 'cross'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross@0.2.5
+          fallback: none
 
-      - name: Build release binary
-        run: cross build --release --target ${{ matrix.target }}
+      - name: Build native release binary
+        if: matrix.builder == 'cargo'
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Build cross-compiled release binary
+        if: matrix.builder == 'cross'
+        run: cross build --release --locked --target ${{ matrix.target }}
 
       - name: Ensure artifacts directory
         run: mkdir -p artifacts
 
       - name: Package zip
-        run: zip -j "artifacts/${PROJECT_NAME}-${{ matrix.target }}.zip" "target/${{ matrix.target }}/release/${PROJECT_NAME}"
+        run: |
+          binary="target/${{ matrix.target }}/release/${PROJECT_NAME}"
+          if [ ! -f "$binary" ]; then
+            echo "::error::Binary artifact not found: $binary" >&2
+            exit 1
+          fi
+          zip -j "artifacts/${PROJECT_NAME}-${{ matrix.target }}.zip" "$binary"
 
       - name: Install cargo-deb
-        if: contains(matrix.target, 'linux-gnu') || contains(matrix.target, 'linux-musl')
-        run: cargo install cargo-deb --locked
+        if: (contains(matrix.target, 'linux-gnu') || contains(matrix.target, 'linux-musl')) && runner.arch != 'ARM64'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb@3.7.0
+          fallback: none
+
+      - name: Install cargo-deb on ARM64
+        if: (contains(matrix.target, 'linux-gnu') || contains(matrix.target, 'linux-musl')) && runner.arch == 'ARM64'
+        run: cargo install cargo-deb --version 3.7.0 --locked
 
       - name: Build deb package
         if: contains(matrix.target, 'linux-gnu') || contains(matrix.target, 'linux-musl')
         run: cargo deb --no-build --target ${{ matrix.target }} --output "artifacts/${PROJECT_NAME}-${{ matrix.target }}.deb"
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hexr-${{ matrix.target }}
           path: artifacts/*
+          compression-level: 0
 
   macos:
     name: macOS target ${{ matrix.target }}
@@ -84,7 +132,7 @@ jobs:
 
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -96,18 +144,24 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package zip
         run: |
           mkdir -p artifacts
-          zip -j "artifacts/${PROJECT_NAME}-${{ matrix.target }}.zip" "target/${{ matrix.target }}/release/${PROJECT_NAME}"
+          binary="target/${{ matrix.target }}/release/${PROJECT_NAME}"
+          if [ ! -f "$binary" ]; then
+            echo "::error::Binary artifact not found: $binary" >&2
+            exit 1
+          fi
+          zip -j "artifacts/${PROJECT_NAME}-${{ matrix.target }}.zip" "$binary"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hexr-${{ matrix.target }}
           path: artifacts/*
+          compression-level: 0
 
   windows:
     name: Windows target ${{ matrix.target }}
@@ -121,7 +175,7 @@ jobs:
 
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -133,38 +187,53 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Compress-Archive -Path "target/${{ matrix.target }}/release/${env:PROJECT_NAME}.exe" -DestinationPath ("artifacts/${env:PROJECT_NAME}-${{ matrix.target }}.zip")
+          $binary = "target/${{ matrix.target }}/release/${env:PROJECT_NAME}.exe"
+          if (-not (Test-Path $binary)) {
+            throw "Binary artifact not found: $binary"
+          }
+          Compress-Archive -Path $binary -DestinationPath ("artifacts/${env:PROJECT_NAME}-${{ matrix.target }}.zip")
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hexr-${{ matrix.target }}
           path: artifacts/*
+          compression-level: 0
 
   snap:
     name: Snap package ${{ matrix.arch }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        arch:
-          - amd64
-          - arm64
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Build snaps
-        uses: snapcore/action-build@v1
-        with:
-          snapcraft-channel: 7.x/stable
-          snapcraft-args: --destructive-mode --target-arch=${{ matrix.arch }}
+      - name: Install LXD and Snapcraft
+        run: |
+          sudo groupadd --force --system lxd
+          sudo usermod --append --groups lxd runner
+          sudo snap install lxd
+          sudo lxd init --auto
+          sudo iptables -P FORWARD ACCEPT
+          # Snapcraft 9.0.1 regressed Rust toolchain provisioning:
+          # https://github.com/canonical/snapcraft/issues/6330
+          sudo snap install --channel 8.x/stable --classic snapcraft
+
+      - name: Build snap
+        run: sudo -u runner -E snapcraft --use-lxd --build-for=${{ matrix.arch }}
 
       - name: Collect snaps
         run: |
@@ -173,10 +242,11 @@ jobs:
           mv "$SNAP_NAME" "artifacts/${PROJECT_NAME}-${{ matrix.arch }}.snap"
 
       - name: Upload snaps
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hexr-snap-${{ matrix.arch }}
           path: artifacts/*
+          compression-level: 0
 
   nix:
     name: Nix package
@@ -198,21 +268,23 @@ jobs:
     name: Publish GitHub release
     runs-on: ubuntu-latest
     needs:
+      - package
       - linux
       - macos
       - windows
       - snap
+      - nix
     if: startsWith(github.ref, 'refs/tags/')
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
           fetch-tags: true
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -314,10 +386,11 @@ jobs:
         run: ls -R dist
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           body_path: release-notes.md
           draft: false
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
