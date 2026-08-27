@@ -26,5 +26,3 @@ parts:
   hexr:
     plugin: rust
     source: .
-    rust-cargo-parameters:
-      - --locked
