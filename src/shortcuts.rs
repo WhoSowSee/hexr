@@ -1,14 +1,13 @@
-#[derive(Clone, Copy, Debug)]
-pub struct ShortcutEntry {
-    pub keys: &'static str,
-    pub description: &'static str,
+pub(crate) struct ShortcutEntry {
+    pub(crate) keys: &'static str,
+    pub(crate) description: &'static str,
 }
 
-pub const HELP_SHARED_TITLE: &str = "shared keys (standard & vim)";
-pub const HELP_STANDARD_TITLE: &str = "standard keymap (default)";
-pub const HELP_VIM_TITLE: &str = "vim keymap (--keymap vim)";
+pub(crate) const HELP_SHARED_TITLE: &str = "shared keys (standard & vim)";
+pub(crate) const HELP_STANDARD_TITLE: &str = "standard keymap (default)";
+pub(crate) const HELP_VIM_TITLE: &str = "vim keymap (--keymap vim)";
 
-pub const SHARED_SHORTCUTS: &[ShortcutEntry] = &[
+pub(crate) const SHARED_SHORTCUTS: &[ShortcutEntry] = &[
     ShortcutEntry {
         keys: "arrow keys",
         description: "move cursor",
@@ -55,7 +54,7 @@ pub const SHARED_SHORTCUTS: &[ShortcutEntry] = &[
     },
 ];
 
-pub const STANDARD_SHORTCUTS: &[ShortcutEntry] = &[
+pub(crate) const STANDARD_SHORTCUTS: &[ShortcutEntry] = &[
     ShortcutEntry {
         keys: "tab",
         description: "switch between hex and ascii input",
@@ -118,7 +117,7 @@ pub const STANDARD_SHORTCUTS: &[ShortcutEntry] = &[
     },
 ];
 
-pub const VIM_SHORTCUTS: &[ShortcutEntry] = &[
+pub(crate) const VIM_SHORTCUTS: &[ShortcutEntry] = &[
     ShortcutEntry {
         keys: "t",
         description: "switch between hex and ascii input",

@@ -1,10 +1,5 @@
 fn unhex_digit(c: char) -> Option<u8> {
-    match c {
-        '0'..='9' => Some(c as u8 - b'0'),
-        'a'..='f' => Some(c as u8 - b'a' + 10),
-        'A'..='F' => Some(c as u8 - b'A' + 10),
-        _ => None,
-    }
+    c.to_digit(16).and_then(|digit| u8::try_from(digit).ok())
 }
 
 fn unhex(hex: &str) -> Option<Vec<u8>> {
@@ -27,12 +22,8 @@ fn unhex(hex: &str) -> Option<Vec<u8>> {
 fn utf8_to_ucs2(str_: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(str_.len() * 2);
     for c in str_.chars() {
-        let code = c as u32;
-        if code > 0xffff {
-            return None;
-        }
-        out.push((code & 0xff) as u8);
-        out.push((code >> 8) as u8);
+        let code = u16::try_from(u32::from(c)).ok()?;
+        out.extend_from_slice(&code.to_le_bytes());
     }
     Some(out)
 }

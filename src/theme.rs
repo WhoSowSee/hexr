@@ -1,17 +1,16 @@
 use crate::ansi;
 
-#[derive(Clone, Copy, Debug)]
-pub struct Theme {
-    pub normal: &'static str,
-    pub red: &'static str,
-    pub yellow: &'static str,
-    pub blue: &'static str,
-    pub cyan: &'static str,
-    pub reset: &'static str,
+pub(crate) struct Theme {
+    pub(crate) normal: &'static str,
+    pub(crate) red: &'static str,
+    pub(crate) yellow: &'static str,
+    pub(crate) blue: &'static str,
+    pub(crate) cyan: &'static str,
+    pub(crate) reset: &'static str,
 }
 
 impl Theme {
-    pub const fn terminal() -> Self {
+    pub(crate) const fn terminal() -> Self {
         Self {
             normal: ansi::COLOR_NORMAL,
             red: ansi::COLOR_RED,
@@ -22,7 +21,7 @@ impl Theme {
         }
     }
 
-    pub fn available_names() -> &'static [&'static str] {
+    pub(crate) fn available_names() -> &'static [&'static str] {
         &[
             "terminal",
             "kanagawa",
@@ -35,7 +34,7 @@ impl Theme {
         ]
     }
 
-    pub fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         match canonicalize(name).as_str() {
             "terminal" | "default" => Some(Self::terminal()),
             "kanagawa" => Some(Self::kanagawa()),

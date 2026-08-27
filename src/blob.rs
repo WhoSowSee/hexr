@@ -9,13 +9,12 @@ use crate::common::{CONFIG_LARGE_FILESIZE, ChangeType};
 
 const PAGE_SIZE: usize = 0x1000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlobAlloc {
-    Malloc,
-    Mmap,
+#[derive(PartialEq, Eq)]
+enum BlobStorage {
+    Resizable,
+    Fixed,
 }
 
-#[derive(Clone, Debug)]
 struct Change {
     ty: ChangeType,
     pos: usize,
@@ -23,33 +22,31 @@ struct Change {
     len: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlobSaveError {
+pub(crate) enum BlobSaveError {
     Filename,
     Nonexistent,
     Permissions,
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg(unix)]
     Busy,
     Io,
 }
 
-#[derive(Clone, Debug)]
-pub struct Blob {
-    pub alloc: BlobAlloc,
+pub(crate) struct Blob {
+    storage: BlobStorage,
     data: Vec<u8>,
-    pub filename: Option<String>,
+    pub(crate) filename: Option<String>,
     started_empty_unnamed: bool,
     dirty_pages: Option<Vec<u8>>,
     undo: Vec<Change>,
     redo: Vec<Change>,
-    pub saved_dist: i64,
-    pub clipboard: Vec<u8>,
+    saved_dist: i64,
+    pub(crate) clipboard: Vec<u8>,
 }
 
 impl Default for Blob {
     fn default() -> Self {
         Self {
-            alloc: BlobAlloc::Malloc,
+            storage: BlobStorage::Resizable,
             data: Vec::new(),
             filename: None,
             started_empty_unnamed: true,
@@ -63,19 +60,23 @@ impl Default for Blob {
 }
 
 impl Blob {
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.data.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
 
-    pub fn can_move(&self) -> bool {
-        self.alloc == BlobAlloc::Malloc
+    pub(crate) fn can_resize(&self) -> bool {
+        self.storage == BlobStorage::Resizable
     }
 
-    pub fn is_saved(&self) -> bool {
+    pub(crate) fn is_fixed_size(&self) -> bool {
+        self.storage == BlobStorage::Fixed
+    }
+
+    pub(crate) fn is_saved(&self) -> bool {
         self.saved_dist == 0 || self.matches_pristine_empty_unnamed_state()
     }
 
@@ -86,6 +87,16 @@ impl Blob {
     fn ensure_range(&self, pos: usize, len: usize) {
         assert!(pos <= self.len());
         assert!(pos + len <= self.len());
+    }
+
+    fn clear_contents(&mut self) {
+        self.storage = BlobStorage::Resizable;
+        self.data.clear();
+        self.dirty_pages = None;
+        self.undo.clear();
+        self.redo.clear();
+        self.saved_dist = 0;
+        self.clipboard.clear();
     }
 
     fn inverse_change(&self, ty: ChangeType, pos: usize, len: usize) -> Change {
@@ -134,7 +145,7 @@ impl Blob {
         }
     }
 
-    pub fn replace(&mut self, pos: usize, data: &[u8], save_history: bool) {
+    pub(crate) fn replace(&mut self, pos: usize, data: &[u8], save_history: bool) {
         self.ensure_range(pos, data.len());
         if data.is_empty() {
             return;
@@ -151,10 +162,10 @@ impl Blob {
         self.data[pos..pos + data.len()].copy_from_slice(data);
     }
 
-    pub fn insert(&mut self, pos: usize, data: &[u8], save_history: bool) {
+    pub(crate) fn insert(&mut self, pos: usize, data: &[u8], save_history: bool) {
         assert!(pos <= self.len());
         assert!(!data.is_empty());
-        assert!(self.can_move());
+        assert!(self.can_resize());
         assert!(self.dirty_pages.is_none());
 
         if save_history {
@@ -167,10 +178,10 @@ impl Blob {
         self.data.splice(pos..pos, data.iter().copied());
     }
 
-    pub fn delete(&mut self, pos: usize, len: usize, save_history: bool) {
+    pub(crate) fn delete(&mut self, pos: usize, len: usize, save_history: bool) {
         self.ensure_range(pos, len);
         assert!(len > 0);
-        assert!(self.can_move());
+        assert!(self.can_resize());
         assert!(self.dirty_pages.is_none());
 
         if save_history {
@@ -183,7 +194,7 @@ impl Blob {
         self.data.drain(pos..pos + len);
     }
 
-    pub fn undo(&mut self) -> Option<usize> {
+    pub(crate) fn undo(&mut self) -> Option<usize> {
         let change = self.undo.pop()?;
         let inverse = self.inverse_change(change.ty, change.pos, change.len);
         self.redo.push(inverse);
@@ -193,7 +204,7 @@ impl Blob {
         Some(pos)
     }
 
-    pub fn redo(&mut self) -> Option<usize> {
+    pub(crate) fn redo(&mut self) -> Option<usize> {
         let change = self.redo.pop()?;
         let inverse = self.inverse_change(change.ty, change.pos, change.len);
         self.undo.push(inverse);
@@ -203,7 +214,7 @@ impl Blob {
         Some(pos)
     }
 
-    pub fn yank(&mut self, pos: usize, len: usize) {
+    pub(crate) fn yank(&mut self, pos: usize, len: usize) {
         self.clipboard.clear();
         if pos >= self.len() {
             return;
@@ -212,7 +223,7 @@ impl Blob {
         self.clipboard.extend_from_slice(&self.data[pos..end]);
     }
 
-    pub fn paste(&mut self, pos: usize, ty: ChangeType) -> usize {
+    pub(crate) fn paste(&mut self, pos: usize, ty: ChangeType) -> usize {
         if self.clipboard.is_empty() {
             return 0;
         }
@@ -234,198 +245,44 @@ impl Blob {
         self.clipboard.len()
     }
 
-    pub fn load(&mut self, filename: Option<&str>) -> io::Result<()> {
-        self.alloc = BlobAlloc::Malloc;
-        self.data.clear();
-        self.started_empty_unnamed = filename.is_none();
-        self.dirty_pages = None;
-        self.undo.clear();
-        self.redo.clear();
-        self.saved_dist = 0;
-        self.clipboard.clear();
-
-        let Some(name) = filename else {
-            self.filename = None;
-            return Ok(());
-        };
-
-        self.filename = Some(name.to_string());
-
-        let path = Path::new(name);
-        let metadata = match path.metadata() {
-            Ok(m) => m,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(err) => return Err(err),
-        };
-
-        let mut file = File::open(path)?;
-        let mut len = metadata.len() as usize;
-
-        #[cfg(unix)]
-        let is_block = metadata.file_type().is_block_device();
-        #[cfg(not(unix))]
-        let is_block = false;
-
-        if metadata.is_file() {
-            self.alloc = if len >= CONFIG_LARGE_FILESIZE {
-                BlobAlloc::Mmap
-            } else {
-                BlobAlloc::Malloc
-            };
-        } else if is_block {
-            len = file.seek(SeekFrom::End(0))? as usize;
-            file.seek(SeekFrom::Start(0))?;
-            self.alloc = BlobAlloc::Mmap;
-        } else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "unsupported file type",
-            ));
-        }
-
-        if len > 0 {
-            self.data.resize(len, 0);
-            file.read_exact(&mut self.data)?;
-        }
-
-        if self.alloc == BlobAlloc::Mmap && len > 0 {
-            let pages = len.div_ceil(PAGE_SIZE);
-            self.dirty_pages = Some(vec![0; pages.div_ceil(8)]);
-        }
-
-        Ok(())
-    }
-
-    pub fn load_stream<R: Read>(&mut self, mut input: R) -> io::Result<()> {
-        self.alloc = BlobAlloc::Malloc;
-        self.data.clear();
-        self.filename = None;
-        self.started_empty_unnamed = false;
-        self.dirty_pages = None;
-        self.undo.clear();
-        self.redo.clear();
-        self.saved_dist = 0;
-        self.clipboard.clear();
-
-        input.read_to_end(&mut self.data)?;
-        Ok(())
-    }
-
-    pub fn save(&mut self, filename: Option<&str>) -> Result<(), BlobSaveError> {
-        if let Some(name) = filename {
-            self.filename = Some(name.to_string());
-            self.started_empty_unnamed = false;
-        }
-
-        let Some(path) = self.filename.clone() else {
-            return Err(BlobSaveError::Filename);
-        };
-
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(map_open_error)?;
-
-        let metadata = file.metadata().map_err(|_| BlobSaveError::Io)?;
-        if metadata.is_file() {
-            file.set_len(self.len() as u64)
-                .map_err(|_| BlobSaveError::Io)?;
-        }
-
-        if let Some(dirty) = &self.dirty_pages {
-            for i in (0..self.len()).step_by(PAGE_SIZE) {
-                let page = i / PAGE_SIZE;
-                let idx = page / 8;
-                let bit = page % 8;
-                if dirty[idx] & (1 << bit) == 0 {
-                    continue;
-                }
-                let n = PAGE_SIZE.min(self.len() - i);
-                file.seek(SeekFrom::Start(i as u64))
-                    .map_err(|_| BlobSaveError::Io)?;
-                file.write_all(&self.data[i..i + n])
-                    .map_err(|_| BlobSaveError::Io)?;
-            }
-        } else {
-            file.seek(SeekFrom::Start(0))
-                .map_err(|_| BlobSaveError::Io)?;
-            file.write_all(&self.data).map_err(|_| BlobSaveError::Io)?;
-        }
-
-        file.flush().map_err(|_| BlobSaveError::Io)?;
-        self.saved_dist = 0;
-        Ok(())
-    }
-
-    pub fn lookup(&self, pos: usize) -> &[u8] {
+    pub(crate) fn lookup(&self, pos: usize) -> &[u8] {
         assert!(pos < self.len());
         &self.data[pos..]
     }
 
-    pub fn at(&self, pos: usize) -> u8 {
+    pub(crate) fn at(&self, pos: usize) -> u8 {
         self.lookup(pos)[0]
     }
 
-    pub fn search(&self, needle: &[u8], start: usize, dir: isize) -> Option<usize> {
-        let blen = self.len();
-        if needle.is_empty() || needle.len() > blen {
+    pub(crate) fn search(&self, needle: &[u8], start: usize, dir: isize) -> Option<usize> {
+        let blob_len = self.len();
+        if needle.is_empty() || needle.len() > blob_len {
             return None;
         }
-        assert!(start < blen);
+        assert!(start < blob_len);
         assert!(dir == 1 || dir == -1);
 
-        let nlen = needle.len();
-        let matches_at =
-            |i: usize| -> bool { i + nlen <= blen && &self.data[i..i + nlen] == needle };
+        let needle_len = needle.len();
+        let matches_at = |index: usize| {
+            index + needle_len <= blob_len && &self.data[index..index + needle_len] == needle
+        };
 
         if dir > 0 {
-            for i in start..blen {
-                if matches_at(i) {
-                    return Some(i);
-                }
-            }
-            for i in 0..start {
-                if matches_at(i) {
-                    return Some(i);
-                }
-            }
+            (start..blob_len)
+                .chain(0..start)
+                .find(|&index| matches_at(index))
         } else {
-            let mut i = start as isize;
-            while i >= 0 {
-                let idx = i as usize;
-                if matches_at(idx) {
-                    return Some(idx);
-                }
-                i -= 1;
-            }
-            let mut i = blen as isize - 1;
-            while i > start as isize {
-                let idx = i as usize;
-                if matches_at(idx) {
-                    return Some(idx);
-                }
-                i -= 1;
-            }
+            (0..=start)
+                .rev()
+                .chain((start + 1..blob_len).rev())
+                .find(|&index| matches_at(index))
         }
-
-        None
     }
 }
 
-fn map_open_error(err: io::Error) -> BlobSaveError {
-    match err.kind() {
-        io::ErrorKind::NotFound => BlobSaveError::Nonexistent,
-        io::ErrorKind::PermissionDenied => BlobSaveError::Permissions,
-        _ => {
-            #[cfg(unix)]
-            {
-                if err.raw_os_error() == Some(libc::ETXTBSY) {
-                    return BlobSaveError::Busy;
-                }
-            }
-            BlobSaveError::Io
-        }
-    }
+include!("blob/io.rs");
+
+#[cfg(test)]
+mod tests {
+    include!("blob/tests.rs");
 }

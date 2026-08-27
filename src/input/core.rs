@@ -1,5 +1,5 @@
 impl InputState {
-    pub fn with_key_bindings(key_bindings: KeyBindings) -> Self {
+    pub(crate) fn with_key_bindings(key_bindings: KeyBindings) -> Self {
         Self {
             key_bindings,
             ..Self::default()
@@ -22,7 +22,11 @@ impl InputState {
 
     fn sat_sub_step(x: usize, y: usize, z: usize, _: usize) -> usize {
         debug_assert!(z > 0);
-        if x >= y * z { x - y * z } else { x % z }
+        if x >= y * z {
+            x - y * z
+        } else {
+            x % z
+        }
     }
 
     fn sat_add_step(x: usize, y: usize, z: usize, bound: usize) -> usize {
@@ -102,8 +106,8 @@ impl InputState {
     }
 
     fn toggle_mode_insert(&mut self, view: &mut View, blob: &Blob) {
-        if !blob.can_move() {
-            view.error("Can't insert: file is memory-mapped");
+        if !blob.can_resize() {
+            view.error("Can't insert: file has fixed size");
             return;
         }
         if self.mode != Mode::Input {
@@ -140,7 +144,7 @@ impl InputState {
             Mode::Select => {}
             _ => unreachable!(),
         }
-        blob.yank(min(self.sel, self.cur), absdiff(self.sel, self.cur) + 1);
+        blob.yank(min(self.sel, self.cur), self.sel.abs_diff(self.cur) + 1);
         self.toggle_mode_select(view, blob);
     }
 
@@ -166,8 +170,8 @@ impl InputState {
     }
 
     fn do_delete(&mut self, view: &mut View, blob: &mut Blob, back: bool) -> bool {
-        if !blob.can_move() {
-            view.error("Can't delete: file is memory-mapped");
+        if !blob.can_resize() {
+            view.error("Can't delete: file has fixed size");
             return false;
         }
         if blob.is_empty() {
@@ -208,219 +212,4 @@ impl InputState {
         view.adjust(blob, self);
         true
     }
-
-    fn do_quit(&self, view: &mut View, blob: &Blob, quit: &mut bool, force: bool) {
-        if force || blob.is_saved() {
-            *quit = true;
-        } else {
-            view.error("Unsaved changes! use :q! if you are sure");
-        }
-    }
-
-    fn do_quit_standard_confirm<F>(
-        &mut self,
-        view: &mut View,
-        blob: &mut Blob,
-        quit: &mut bool,
-        read_key: &mut F,
-    ) -> io::Result<()>
-    where
-        F: FnMut() -> io::Result<Option<Key>>,
-    {
-        if blob.is_saved() {
-            *quit = true;
-            return Ok(());
-        }
-
-        let prompt = quit_confirm_prompt(blob.filename.as_deref());
-        view.message(&prompt, Some(view.theme.yellow));
-
-        loop {
-            let Some(key) = read_key()? else {
-                continue;
-            };
-
-            match key {
-                Key::Char('y') | Key::Char('Y') => {
-                    if blob.filename.is_none() {
-                        let filename = self.prompt_save_as_filename(view, read_key)?;
-                        let Some(filename) = filename else {
-                            return Ok(());
-                        };
-                        if self.do_save(view, blob, Some(&filename)) {
-                            *quit = true;
-                        }
-                    } else if self.do_save(view, blob, None) {
-                        *quit = true;
-                    }
-                    return Ok(());
-                }
-                Key::Char('n') | Key::Char('N') => {
-                    *quit = true;
-                    return Ok(());
-                }
-                Key::Esc => {
-                    view.clear_status_line();
-                    view.dirty_from(0);
-                    return Ok(());
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn do_save(&mut self, view: &mut View, blob: &mut Blob, filename: Option<&str>) -> bool {
-        match blob.save(filename) {
-            Ok(()) => true,
-            Err(BlobSaveError::Filename) => {
-                view.error("Can't save: no filename");
-                false
-            }
-            Err(BlobSaveError::Nonexistent) => {
-                view.error("Can't save: nonexistent path");
-                false
-            }
-            Err(BlobSaveError::Permissions) => {
-                view.error("Can't save: insufficient permissions");
-                false
-            }
-            Err(BlobSaveError::Busy) => {
-                view.error("Can't save: file is busy");
-                false
-            }
-            Err(BlobSaveError::Io) => {
-                view.error("Can't save: unknown error");
-                false
-            }
-        }
-    }
-
-    fn do_undo(&mut self, view: &mut View, blob: &mut Blob) {
-        if self.mode != Mode::Input {
-            return;
-        }
-        if let Some(pos) = blob.undo() {
-            self.cur = pos;
-            view.recompute(false, blob, self);
-            self.cur_adjust(view, blob);
-            self.reset_insert_mode_if_buffer_emptied(view, blob);
-            view.adjust(blob, self);
-            view.dirty_from(0);
-        }
-    }
-
-    fn do_redo(&mut self, view: &mut View, blob: &mut Blob) {
-        if self.mode != Mode::Input {
-            return;
-        }
-        if let Some(pos) = blob.redo() {
-            self.cur = pos;
-            view.recompute(false, blob, self);
-            self.cur_adjust(view, blob);
-            self.reset_insert_mode_if_buffer_emptied(view, blob);
-            view.adjust(blob, self);
-            view.dirty_from(0);
-        }
-    }
-
-    fn do_show_status(&mut self, view: &mut View, blob: &Blob) {
-        let name = blob.filename.as_deref().unwrap_or("[no name]");
-        let alloc = if blob.alloc == BlobAlloc::Mmap {
-            "[mmap]"
-        } else {
-            ""
-        };
-        let saved = if !blob.is_saved() {
-            "[modified]"
-        } else {
-            "[saved]"
-        };
-        let percent = if blob.is_empty() {
-            100
-        } else {
-            ((self.cur + 1) * 100) / blob.len()
-        };
-        let msg = format!(
-            "\"{name}\" {alloc}{saved} {}/{} bytes --{percent}%--",
-            self.cur,
-            blob.len()
-        );
-        view.message(&msg, None);
-    }
-
-    fn enter_command_mode(&mut self) {
-        self.old_mode = self.mode;
-        self.mode = Mode::Command;
-    }
-
-    fn enter_search_mode(&mut self) {
-        self.old_mode = self.mode;
-        self.mode = Mode::Search;
-    }
-
-    fn do_search_cont(&mut self, view: &mut View, blob: &Blob, dir: isize) {
-        let blen = blob.len();
-        if blen == 0 || self.search_len == 0 {
-            return;
-        }
-        let cur = if dir > 0 {
-            min(self.cur, blen - 1)
-        } else {
-            self.cur
-        };
-        let start = ((cur as isize + blen as isize + dir) % blen as isize) as usize;
-
-        let Some(pos) = blob.search(&self.search_needle[..self.search_len], start, dir) else {
-            return;
-        };
-        view.dirty_at(self.cur);
-        self.cur = pos;
-        view.dirty_at(self.cur);
-        view.adjust(blob, self);
-    }
-
-    fn do_inc_dec(&mut self, view: &mut View, blob: &mut Blob, diff: u8) {
-        if self.mode != Mode::Input || self.cur >= blob.len() {
-            return;
-        }
-        let b = blob.at(self.cur).wrapping_add(diff);
-        blob.replace(self.cur, &[b], true);
-        view.dirty_at(self.cur);
-    }
-
-    fn do_home_end(&mut self, view: &mut View, blob: &Blob, soft: usize, hard: usize) {
-        debug_assert!(soft <= self.cur_bound(blob));
-        debug_assert!(hard <= self.cur_bound(blob));
-
-        self.reset_soft();
-        view.dirty_at(self.cur);
-        self.cur = if self.cur == soft { hard } else { soft };
-        view.dirty_at(self.cur);
-        if self.mode == Mode::Select {
-            view.dirty_from(0);
-        }
-        view.adjust(blob, self);
-    }
-
-    fn do_pgup_pgdown(
-        &mut self,
-        view: &mut View,
-        blob: &Blob,
-        f: fn(usize, usize, usize, usize) -> usize,
-    ) {
-        let prev_start = view.start;
-        let prev_cur = self.cur;
-
-        self.reset_soft();
-        self.cur = f(self.cur, view.rows, view.cols, self.cur_bound(blob));
-        view.start = f(view.start, view.rows, view.cols, self.cur_bound(blob));
-        if prev_start != view.start {
-            view.dirty_from(0);
-        } else if prev_cur != self.cur {
-            view.dirty_at(prev_cur);
-            view.dirty_at(self.cur);
-        }
-        view.adjust(blob, self);
-    }
 }
-

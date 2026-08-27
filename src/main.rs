@@ -1,6 +1,7 @@
 mod ansi;
 mod blob;
 mod common;
+mod editor;
 mod input;
 mod shortcuts;
 mod term;
@@ -8,18 +9,17 @@ mod theme;
 mod view;
 
 use std::env;
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 
 use crate::blob::Blob;
-use crate::input::{InputOutcome, InputState, Key, KeyBindings};
+use crate::editor::{InputOutcome, InputState, Key, KeyBindings};
 use crate::shortcuts::{
     HELP_SHARED_TITLE, HELP_STANDARD_TITLE, HELP_VIM_TITLE, SHARED_SHORTCUTS, STANDARD_SHORTCUTS,
     ShortcutEntry, VIM_SHORTCUTS,
 };
-use crate::term::TermState;
 use crate::theme::Theme;
 use crate::view::{View, ViewStyle};
 
@@ -49,7 +49,6 @@ impl EventReader {
                     let mapped = match k.code {
                         KeyCode::Esc => Key::Esc,
                         KeyCode::Backspace => Key::Backspace,
-                        KeyCode::Insert => Key::Insert,
                         KeyCode::Enter => Key::Enter,
                         KeyCode::Tab => Key::Tab,
                         KeyCode::Delete => Key::Delete,
@@ -78,13 +77,11 @@ impl EventReader {
     }
 }
 
-struct TerminalGuard<'a> {
-    term: &'a TermState,
-}
+struct TerminalGuard;
 
-impl Drop for TerminalGuard<'_> {
+impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let _ = self.term.text(true);
+        let _ = term::text();
     }
 }
 
@@ -123,7 +120,8 @@ fn help(st: i32) -> ! {
     println!("                  -w --view <pretty|simple>");
     println!();
     println!(
-        "                  themes: terminal, kanagawa, tokyonight, catppuccin\n                   gruvbox, material-ocean, nord, monokai"
+        "                  themes: {}",
+        Theme::available_names().join(", ")
     );
     println!("                  default theme: terminal color scheme");
     println!("                  default keymap: standard");
@@ -150,7 +148,6 @@ fn help(st: i32) -> ! {
     std::process::exit(st);
 }
 
-#[derive(Clone, Debug)]
 struct CliOptions {
     filename: Option<String>,
     theme: Theme,
@@ -243,25 +240,20 @@ where
 }
 
 #[cfg(unix)]
-fn suspend_terminal(term: &TermState, view: &mut View, reader: &mut EventReader) -> io::Result<()> {
-    term.text(true)?;
+fn suspend_terminal(view: &mut View, reader: &mut EventReader) -> io::Result<()> {
+    term::text()?;
     unsafe {
         libc::raise(libc::SIGSTOP);
     }
-    term.visual()?;
+    term::visual()?;
     view.dirty_from(0);
     reader.pending_resize = true;
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn suspend_terminal(
-    _term: &TermState,
-    view: &mut View,
-    _reader: &mut EventReader,
-) -> io::Result<()> {
+fn suspend_terminal(view: &mut View, _reader: &mut EventReader) {
     view.error("suspend is not supported on this platform.");
-    Ok(())
 }
 
 fn run() -> io::Result<()> {
@@ -278,28 +270,27 @@ fn run() -> io::Result<()> {
         if cli.filename.is_some() {
             help(1);
         }
-        let mut stdin = io::stdin().lock();
-        let mut buf = Vec::new();
-        stdin.read_to_end(&mut buf)?;
-        blob.load_stream(buf.as_slice())?;
+        blob.load_stream(io::stdin().lock())?;
     } else {
         blob.load(cli.filename.as_deref())?;
     }
 
-    let mut term = TermState::default();
-    term.init();
-    term.visual()?;
-    let _guard = TerminalGuard { term: &term };
+    let term_is_basic = term::is_basic();
+    let _guard = TerminalGuard;
+    term::visual()?;
 
-    let mut view = View::new(term.is_basic, cli.theme);
-    view.style = cli.view_style;
+    let mut view = View::with_style(term_is_basic, cli.theme, cli.view_style);
     let mut input = InputState::with_key_bindings(cli.key_bindings);
     let mut reader = EventReader::new();
     let mut quit = false;
 
     loop {
+        if quit {
+            break;
+        }
+
         if reader.pending_resize {
-            let (w, h) = term.size()?;
+            let (w, h) = term::dimensions()?;
             view.width = w;
             view.height = h;
             view.recompute(true, &blob, &input);
@@ -307,16 +298,17 @@ fn run() -> io::Result<()> {
         }
 
         debug_assert!(input.cur >= view.start && input.cur < view.start + view.rows * view.cols);
-        view.update(&blob, &input, term.is_basic);
-
-        if quit {
-            break;
-        }
+        view.update(&blob, &input);
 
         let mut key_read = || reader.read_key();
         match input.get(&mut blob, &mut view, &mut quit, &mut key_read)? {
             InputOutcome::Continue => {}
-            InputOutcome::Suspend => suspend_terminal(&term, &mut view, &mut reader)?,
+            InputOutcome::Suspend => {
+                #[cfg(unix)]
+                suspend_terminal(&mut view, &mut reader)?;
+                #[cfg(not(unix))]
+                suspend_terminal(&mut view, &mut reader);
+            }
         }
     }
 

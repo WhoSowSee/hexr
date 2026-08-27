@@ -1,6 +1,5 @@
 impl InputState {
     fn get_line<F>(
-        &mut self,
         prefix: char,
         prefix_suffix: &str,
         prompt_color: &str,
@@ -62,7 +61,6 @@ impl InputState {
     }
 
     fn prompt_save_as_filename<F>(
-        &mut self,
         view: &mut View,
         read_key: &mut F,
     ) -> io::Result<Option<String>>
@@ -83,14 +81,13 @@ impl InputState {
         }
         io::stdout().flush()?;
 
-        let line = self.get_line('>', " ", view.theme.yellow, view.theme.normal, read_key)?;
+        let line = Self::get_line('>', " ", view.theme.yellow, view.theme.normal, read_key)?;
         view.clear_status_line();
         view.dirty_from(0);
         Ok(line.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
     }
 
     fn do_save_with_prompt<F>(
-        &mut self,
         view: &mut View,
         blob: &mut Blob,
         filename: Option<&str>,
@@ -100,13 +97,13 @@ impl InputState {
         F: FnMut() -> io::Result<Option<Key>>,
     {
         if filename.is_none() && blob.filename.is_none() {
-            let filename = self.prompt_save_as_filename(view, read_key)?;
+            let filename = Self::prompt_save_as_filename(view, read_key)?;
             let Some(filename) = filename else {
                 return Ok(false);
             };
-            return Ok(self.do_save(view, blob, Some(&filename)));
+            return Ok(Self::do_save(view, blob, Some(&filename)));
         }
-        Ok(self.do_save(view, blob, filename))
+        Ok(Self::do_save(view, blob, filename))
     }
 
     fn input_cmd<F>(
@@ -133,14 +130,14 @@ impl InputState {
         let save_and_quit = cmd == "wq" || cmd == "x";
         if cmd == "w" || save_and_quit {
             let filename = it.next();
-            if self.do_save_with_prompt(view, blob, filename, read_key)? && save_and_quit {
-                self.do_quit(view, blob, quit, false);
+            if Self::do_save_with_prompt(view, blob, filename, read_key)? && save_and_quit {
+                Self::do_quit(view, blob, quit, false);
             }
             return Ok(());
         }
 
         if cmd == "q" || cmd == "q!" {
-            self.do_quit(view, blob, quit, cmd == "q!");
+            Self::do_quit(view, blob, quit, cmd == "q!");
             return Ok(());
         }
 
@@ -155,8 +152,9 @@ impl InputState {
             if let Some(arg) = it.next() {
                 if arg == "auto" {
                     view.set_cols(false, 0, blob, self);
-                } else if let Some(n) = parse_u64_auto(arg) {
-                    view.set_cols(false, n as isize, blob, self);
+                } else if let Some(n) = parse_usize_auto(arg) {
+                    let cols = isize::try_from(n).unwrap_or(isize::MAX);
+                    view.set_cols(false, cols, blob, self);
                 }
             }
             return Ok(());
@@ -166,18 +164,18 @@ impl InputState {
             if let Some(arg) = it.next() {
                 if arg == "auto" {
                     view.pos_digits = 4;
-                } else if let Some(n) = parse_u64_auto(arg) {
-                    view.pos_digits = n as usize;
+                } else if let Some(n) = parse_usize_auto(arg) {
+                    view.pos_digits = n;
                 }
                 view.recompute(true, blob, self);
             }
             return Ok(());
         }
 
-        if let Some(n) = parse_u64_auto(cmd) {
+        if let Some(n) = parse_usize_auto(cmd) {
             view.dirty_at(self.cur);
-            if (n as usize) < self.cur_bound(blob) {
-                self.cur = n as usize;
+            if n < self.cur_bound(blob) {
+                self.cur = n;
             }
             view.dirty_at(self.cur);
             view.adjust(blob, self);
@@ -187,7 +185,6 @@ impl InputState {
     }
 
     fn input_search(&mut self, view: &mut View, blob: &Blob, str_: &str) {
-        self.search_len = 0;
         self.search_needle.clear();
 
         let line = str_.trim_start();
@@ -199,24 +196,21 @@ impl InputState {
         let p = split.next().unwrap_or_default();
         let rest = split.next().unwrap_or("").trim_start();
 
-        if p == "x" || p == "w" {
+        self.search_needle = if p == "x" || p == "w" {
             let q = rest.split_whitespace().next().unwrap_or(p);
-            let parsed = if p == "x" { unhex(q) } else { utf8_to_ucs2(q) };
-            if let Some(bytes) = parsed {
-                self.search_len = bytes.len();
-                self.search_needle = bytes;
+            if p == "x" {
+                unhex(q).unwrap_or_default()
+            } else {
+                utf8_to_ucs2(q).unwrap_or_default()
             }
         } else if p == "s" {
             let q = if rest.is_empty() { p } else { rest };
-            self.search_needle = q.as_bytes().to_vec();
-            self.search_len = self.search_needle.len();
+            q.as_bytes().to_vec()
         } else if let Some(bytes) = unhex(p) {
-            self.search_len = bytes.len();
-            self.search_needle = bytes;
+            bytes
         } else {
-            self.search_needle = p.as_bytes().to_vec();
-            self.search_len = self.search_needle.len();
-        }
+            p.as_bytes().to_vec()
+        };
 
         self.do_search_cont(view, blob, 1);
     }
