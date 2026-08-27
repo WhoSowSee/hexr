@@ -178,6 +178,22 @@ jobs:
           name: hexr-snap-${{ matrix.arch }}
           path: artifacts/*
 
+  nix:
+    name: Nix package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+
+      - name: Evaluate flake outputs
+        run: nix flake check --all-systems --no-build --no-update-lock-file --print-build-logs
+
+      - name: Build Nix package
+        run: nix build .#packages.x86_64-linux.default --no-update-lock-file --print-build-logs
+
   release:
     name: Publish GitHub release
     runs-on: ubuntu-latest

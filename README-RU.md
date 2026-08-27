@@ -41,6 +41,15 @@ cargo install hexr
 
 Устанавливает последнюю опубликованную версию из crates.io в директорию бинарников Cargo
 
+### ❄️ Установка через Nix (Flake)
+
+```bash
+nix run github:WhoSowSee/hexr
+nix profile install github:WhoSowSee/hexr
+```
+
+Nix-пакет собирает hexr из `flake.nix` и устанавливает бинарник `hexr` в Nix-профиль. `nix run` запускает без установки, `nix profile install` — устанавливает в профиль постоянно.
+
 ### ⚙️ Установка из исходников
 
 ```bash

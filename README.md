@@ -41,6 +41,15 @@ cargo install hexr
 
 This installs the latest published release from crates.io into your Cargo bin directory
 
+### ❄️ Install with Nix (Flake)
+
+```bash
+nix run github:WhoSowSee/hexr
+nix profile install github:WhoSowSee/hexr
+```
+
+The Nix flake builds hexr from `flake.nix` and installs the `hexr` binary into the Nix profile. Use `nix run` to try it without installing, or `nix profile install` for a persistent install.
+
 ### ⚙️ Install from source
 
 ```bash
